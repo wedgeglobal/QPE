@@ -41,7 +41,7 @@ export function AppHeader() {
         <HeaderGlobalAction aria-label={`Theme: ${themePref === 'system' ? 'Auto' : themePref === 'light' ? 'Light' : 'Dark'}`} tooltipAlignment="end" onClick={() => setTheme(NEXT[themePref])}>
           {themePref === 'system' ? <BrightnessContrast size={20} /> : themePref === 'light' ? <Light size={20} /> : <Asleep size={20} />}
         </HeaderGlobalAction>
-        <HeaderGlobalAction aria-label="Help" tooltipAlignment="end" onClick={() => window.open('https://github.com/wedgeglobal/Quantum-Sculptor#readme', '_blank')}>
+        <HeaderGlobalAction aria-label="Help" tooltipAlignment="end" onClick={() => window.open('https://github.com/wedgeglobal/QPE#readme', '_blank')}>
           <Help size={20} />
         </HeaderGlobalAction>
       </HeaderGlobalBar>

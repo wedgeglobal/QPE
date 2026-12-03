@@ -5,7 +5,7 @@ uses, and the notes behind the numbers. For an overview, see the [README](../REA
 
 ## The website
 
-The website (<https://wedgeglobal.github.io/Quantum-Sculptor/>) is the same app with no server
+The website (<https://wedgeglobal.github.io/QPE/>) is the same app with no server
 behind it. The interface starts a web worker that loads [Pyodide](https://pyodide.org) (Python
 compiled to WebAssembly) with NumPy, SciPy, scikit-image, trimesh and Flask, copies in `app/*.py`
 unchanged, and answers every `/api` request through Flask's test client (`web/src/engine/`). The
@@ -32,10 +32,11 @@ The Python environment and your API key live in your user folder, not in this pr
 are never committed or synced. On a new machine the first run rebuilds the environment and you
 enter the key once.
 
-## QPE interface
+## The interface
 
-A redesigned interface built with our design system lives in `web/` (React + three.js, same Flask
-API). `cd web && pnpm install && pnpm dev` runs it and the service together; after `pnpm build` the
+The interface lives in `web/` (React, three.js and IBM's Carbon Design System, over the same Flask
+API). `./dev.sh` runs it and the service together with live updates on <http://localhost:5109>;
+`cd web && pnpm install && pnpm dev` does the same without the auto-update. After `pnpm build` the
 service serves it at <http://127.0.0.1:8765/> and the original interface at `/classic`. See
 `web/README.md`.
 
@@ -45,43 +46,49 @@ On Windows, double-click `build-web.bat` instead: it builds the interface into
 is installed system-wide, and `node_modules` stays out of the synced project folder. After that
 `run.bat` rebuilds the interface by itself whenever `web/` has changed.
 
-The interface is set in TWK Everett Mono, which is licensed and not in the repository. With the
-three `.woff2` files in `web/public/fonts/` the build picks them up; without them it falls back
-to the system's monospace font.
+The window has three tabs. **Design** is the workflow: five steps on the left, the viewport in the
+middle, Properties and results on the right. **Render** is for composing and capturing images.
+**Research** holds the essay and a chapter for each engine.
+
+The viewport shows one stage at a time (Model, Voxels, Result, Mesh) in one of four shading modes:
+Wireframe, Solid, Material and Rendered. Viewport Overlays holds the layers and guides. Both are
+the same in Design and Render.
 
 ## How to use it
 
-1. **Model** — choose a `.stl`, `.obj`, `.ply`, `.glb` or `.off` file, or drag it onto the
-   preview. Files already in `input/` can be reopened from a list, and a built-in test cup is
-   available. If the model is lying on its side, change the "up axis".
-2. **Voxelise** — pick a grid size from 16³ to 256³, how the inside is filled, and what a
-   voxel holds:
-   - fill: enclosed interiors; cap the bottom first, then fill (the default) — for scans that
+1. **Model**: pick a built-in shape, or open a `.fbx`, `.glb`, `.gltf`, `.obj`, `.stl`, `.ply` or
+   `.off` file, or a `.zip` asset pack that holds a mesh and its texture maps. You can also drop
+   the file anywhere on the window. Files already in `input/` can be reopened from Recent files.
+   Sizes are converted to millimetres (FBX by its unit scale, glTF from metres). Reading `.usdz`
+   needs `usd-core` in the Python environment. If the model is lying on its side, change the up
+   axis under Advanced.
+2. **Voxelise**: pick a grid size from 16³ to 256³. Under Advanced, choose how the inside is
+   filled and what a voxel holds:
+   - fill: enclosed interiors; cap the bottom first, then fill (the default), for scans that
      are open underneath, such as statues; or shell only.
    - values: *coverage* (the default) stores how much of each voxel the model occupies, so the
-     0.5 level is the model's true surface; *0 or 1* is the original behaviour, where every
-     voxel the surface touches counts as solid and the model comes out about half a voxel fat.
-3. **Quantum processing**
-   - *Gaussian stand-in*: an ordinary blur, only for checking that the pipeline works.
-   - *Local emulation*: approximates Quantum Blur Core on your machine and updates live as you
-     drag the parameters.
-   - *Atlas*: click the key button (top right), paste your key, then submit. Results are cached
-     in `grids/` and never submitted twice.
-   - *Evolve*: split the model into "nations" and let them evolve turn by turn (see "Evolve"
-     below). The nations are simulated locally; their random numbers come from this machine
-     or from Atlas.
-4. **Back to a mesh** — choose how the surface is made (see "Level sets" below), drag the
-   threshold or the push amount to see the shape change, then export the STL. The file is
-   written to `output/` together with a `.json` that records every parameter used.
+     0.5 level is the model's true surface; *0 or 1* counts every voxel the surface touches as
+     solid, and the model comes out about half a voxel fat.
+3. **Transform**: choose an engine.
+   - *Blur*: a quantum circuit spreads every cell into its neighbours. On **This computer** it is
+     an emulation of Quantum Blur Core that updates as you drag Strength and Reach. On **Atlas**
+     it runs `blur-core-v1`; set your key with the Atlas button (top right), then submit. Results
+     are cached in `grids/` and never submitted twice.
+   - *Evolve*: the form splits into nations that evolve turn by turn (see "Evolve" below). Set
+     Nations and Turns; New Variation gives another outcome from the same settings. The random
+     numbers come from this computer or from Atlas (`comet-qrng-v1`). Evolve is limited by the
+     number of cells it computes (6 million), not by grid size.
+   - *Subdivide* (Beta): faces split generation by generation, and a measurement sets how each
+     region folds and extrudes.
+   If the model has a material, its colour follows the form through every engine.
+4. **Mesh**: choose a finish (Stepped, Smooth or Finest; see "Level sets" below), drag Level to
+   see the shape change, and set the print height. The print check reports volume, parts and
+   whether the surface is watertight.
+5. **Export**: choose the file formats and what goes with them. Files are written to `output/`
+   together with a `.json` that records every parameter used.
 
-The interface is in Chinese.
-
-The page opens with the settings of the piece being worked on: up axis +Y, a 128³ grid with
-the bottom capped, *Evolve* with 12 nations and 60 turns, random numbers from Atlas on a real
-chip, and a surface pushed by the result (amount 6, threshold 0.18, ×2 refinement, gaps
-closed by 1.5, 19 smoothing passes, all large pieces kept). With Atlas as the source nothing
-is computed in step 3 until **Start run** is pressed; switch *Random numbers from* to *This
-machine* for an immediate local preview.
+With **Process Automatically** on, steps run again when a setting changes. Atlas always waits for
+its button.
 
 ## Evolve: voxel regions as nations
 
@@ -350,6 +357,12 @@ Observed on the real service: jobs of 32³, 32 × 32 × 64 and 256 × 256 × 1 v
 `[TMPRL1103] Attempted to upload payloads with size that exceeded the error limit`.
 
 ## Tests
+
+```
+.venv/bin/python -m unittest discover -s tests
+```
+
+On Windows the environment is in your user folder:
 
 ```
 %USERPROFILE%\.quantum-sculpting\venv\Scripts\python.exe -m unittest discover -s tests

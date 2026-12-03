@@ -944,7 +944,7 @@ export function Essay() {
                 </li>
                 <li>
                   <span className="rs__srcn">Source code</span>
-                  The repository <C>wedgeglobal/Quantum-Sculptor</C> on GitHub.
+                  The repository <C>wedgeglobal/QPE</C> on GitHub.
                 </li>
               </ul>
             </section>
