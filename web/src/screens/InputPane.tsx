@@ -238,7 +238,7 @@ function EvolveIn() {
     <Panel id="in-q-dice" title="Random numbers" aside={q.source !== 'qrng' ? 'Simulator' : q.device === 'qpu' ? 'Atlas API · real chip' : 'Atlas API · simulator'}>
       <Row label="From" tip="Everything random in a history draws on these: how the model is split into nations, which question each is asked, what each measurement gives.">
         <Segmented size="s" options={[{ value: 'local', label: 'Simulator' }, { value: 'qrng', label: 'Atlas API' }]}
-          value={q.source} onChange={(v) => setQ({ source: v as 'local' | 'qrng' })} aria-label="Random numbers from" />
+          value={q.source} onChange={(v) => setQ({ source: v as 'local' | 'qrng' })} aria-label="RNG source" />
       </Row>
       {q.source === 'qrng' ? (
         <>

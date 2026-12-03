@@ -402,3 +402,6 @@ h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
 .focus-strip--tpl .focus-strip__steps::-webkit-scrollbar { display: none; }
 .focus-strip--tpl .focus-strip__s { flex: none; }
 .focus-strip--tpl .focus-strip__label { flex: none; }
+
+/* one info icon everywhere: a quiet 16 px mark that shows its tooltip on hover */
+.cq-field__label .cq-info { width: 16px; height: 16px; }

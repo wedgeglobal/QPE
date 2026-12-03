@@ -149,7 +149,7 @@ measurement randomness. Grids up to 128³: about 25 ms a turn at 64³ and 170 ms
 
 ### Random numbers from Atlas
 
-*Random numbers from* chooses where the randomness of a history comes from:
+*RNG source* chooses where the randomness of a history comes from:
 
 - **This machine**: the seeded generator described above. Nothing is sent to Atlas.
 - **Atlas quantum random numbers**: pressing **Start run** submits one job to Atlas's

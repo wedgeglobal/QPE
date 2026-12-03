@@ -259,7 +259,7 @@ const PAGES: Page[] = [
           ['Decay', 'How much smaller each generation’s movement is than the one before.'],
           ['Entanglement', 'How strongly neighbouring regions are linked.'],
           ['Blend', 'How soft the borders between regions are. 0 keeps a hard line.'],
-          ['Random numbers from', 'Simulator (seeded by the run name) or measured through the Atlas API.'],
+          ['RNG source', 'Simulator (seeded by the run name) or measured through the Atlas API.'],
         ]} />
 
         <H id="sub-try">Try it</H>
