@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => ({
   worker: { format: 'es' },
   // the service serves the build from app/static/studio/ at / (assets under /studio/); a build for the
   // website (QS_SITE=1, `pnpm build:site`) stands alone at the root of its domain, in web/dist
-  // (QS_BASE: the site under a path, e.g. /Quantum-Sculptor/ on GitHub Pages)
+  // (QS_BASE: the site under a path, e.g. /QPE/ on GitHub Pages)
   base: command === 'build' && !process.env.QS_SITE ? '/studio/' : process.env.QS_BASE ?? '/',
   build: process.env.QS_SITE ? { outDir: 'dist', emptyOutDir: true } : { outDir: '../app/static/studio', emptyOutDir: true },
   server: {

@@ -1,32 +1,29 @@
-# QPE — interface
+# QPE: interface
 
-The design layer for QPE: the Quicksilver component library and its
-screens (design handoff in `../docs/design/`), built in React + TypeScript + three.js on top of
-the Flask service in `../app/`. The research pipeline (voxelising, Quantum Blur Core, level sets,
-Evolve) lives in `../app/` and is documented in the top-level `README.md`; this folder only talks to
-it through `/api`.
+The interface of QPE, the Quantum Procedural Engine: React, TypeScript and three.js on IBM's Carbon
+Design System (`@carbon/react`), on top of the Flask service in `../app/`. The pipeline
+(voxelising, the engines, level sets, materials) lives in `../app/` and is documented in the
+[guide](../docs/guide.md); this folder only talks to it through `/api`.
 
-It is laid out as an app with two tabs:
+It is laid out as an app with three tabs:
 
-- **Lab** is the one workspace. Parameters (inputs) in one column, the view in the middle, Properties
-  in the other column, and the drawer (runtime, Evolve log, Atlas jobs) with the workspace's status
-  on its row. Properties has six groups on its rail: one per step (Model, Grid, Quantum or Evolve,
-  Mesh), then **Compose** (presets, what the view's own controls show, the component library,
-  annotations, saved compositions) and **Output** (frame, image, video, 3D, motion). Columns fold,
-  swap sides and resize from their inner edge; the drawer folds and docks under the view or along
-  the whole window.
-- **Research** holds the research behind the project, set as an article (`src/screens/Research.tsx`).
+- **Design** is the workflow. Five steps in the left panel (Model, Voxelise, Transform, Mesh,
+  Export), the viewport in the middle, and Properties with the step's results on the right. The
+  drawer under the viewport holds the runtime log, the Evolve log and the Atlas jobs, with the
+  status on its row.
+- **Render** is for composing and capturing: presets, annotations, frames, images, video and
+  motion.
+- **Research** holds the research behind the project (`src/carbon/ResearchDocs.tsx`): the essay
+  *Quantum Authorship* (`src/screens/Research.tsx`) and a chapter for each engine.
 
-Lab opens on its default layout (Properties · Compose · Presets · Default): readouts down the sides,
-the steps on top, the run underneath; the pieces scale with the room the panels leave. The title in
-the top bar opens the start page: what QPE is, how a model goes through it, and the ways
-in (with a model open it asks first, and offers to export the mesh).
-Start from a built-in shape (the test cup, a sphere, cube, pyramid, cylinder, cone or torus) or
-import your own model. Each step's action sits at the foot of Parameters: Voxelise, Run (Run on Atlas
-with a key, Set API key otherwise; Run Evolve and Play turns), Build the mesh. The built-in shapes run
-their steps by themselves, one into the next as settings change; your own models wait for each Run
-(or *Run all*, which does whatever is missing or out of date), since they can be large. The switch
-*Run steps by themselves* sits under the actions.
+The app opens on the start page: the headline, the five steps and the ways in (open a file or
+choose a shape). The viewport shows one stage at a time (Model, Voxels, Result, Mesh) in four
+shading modes (Wireframe, Solid, Material, Rendered); Viewport Overlays holds layers and guides.
+With *Process Automatically* on, steps run again when a setting changes; Atlas always waits for its
+button.
+
+The Carbon shell is in `src/carbon/` (`shell.css` for the parts Carbon has no component for).
+Some sections below describe the earlier Lab layout, which the Render tab still uses.
 
 Evolve's random numbers come from this machine (seeded by the run name) or from Atlas: under
 *Random numbers*, *Atlas* makes the step's action **Run on Atlas**, which asks the comet-qrng-v1
