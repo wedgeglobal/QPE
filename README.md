@@ -117,4 +117,6 @@ subdivision (2010).
 
 ![A form carved by quantum measurement, standing among the racks of a quantum computer](docs/images/hero.jpg)
 
-No license yet. All rights reserved.
+## License
+
+[MIT](LICENSE).
