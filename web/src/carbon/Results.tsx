@@ -137,7 +137,8 @@ function SculptResults() {
         {step === 'voxels' && <><GridOut /><SliceOut /></>}
         {step === 'transform' && (
           <>
-            {mode === 'subdivide' && <Playback unit="generation" />}
+            {/* the replay of a history sits first, where it is found at once: Evolve's turns, Subdivide's generations */}
+            {mode === 'subdivide' ? <Playback unit="generation" /> : mode === 'nations' ? <Playback unit="turn" /> : null}
             <QuantumOut />
             <SliceOut />
             <GridOut />

@@ -35,9 +35,9 @@ export function EvolveLog() {
     return (
       <div className="panel evlog">
         <p className="evlog__empty">
-          {busy || ev.loading ? <><Spinner /> Evolving the nations turn by turn…</>
+          {busy || ev.loading ? <><Spinner /> {mode === 'subdivide' ? 'Subdividing generation by generation…' : 'Evolving the nations turn by turn…'}</>
             : mode === 'nations' ? 'No history yet. Voxelise a model; Evolve runs as soon as the grid is ready.'
-            : 'The Evolve log fills when the quantum step is Evolve: one line per turn as the history plays.'}
+            : 'The Evolve log fills when the method is Evolve: one line per turn as the history plays.'}
         </p>
       </div>
     )
