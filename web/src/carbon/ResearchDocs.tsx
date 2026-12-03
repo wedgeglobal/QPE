@@ -164,7 +164,7 @@ const PAGES: Page[] = [
         ]} />
 
         <H id="ter-try">Try it</H>
-        <P>In Create, voxelise a model, open Transform and choose Evolve. Run it with Simulator, then play the turns in the Result panel. Use New Variation for another history from the same settings.</P>
+        <P>In Create, voxelise a model, open Modify and choose Evolve. Run it with Simulator, then play the turns in the Result panel. Use New Variation for another history from the same settings.</P>
 
         <H id="ter-limits">Limits</H>
         <P>Every turn works over a box round the model with room to grow, so the cost follows the size of that box and not the grid: a small model can run at 256³, and a model that fills a fine grid is refused above 6 million cells. With a pseudo-random stream under the same rules the forms look much the same; what the quantum run adds is the record of where each decision came from.</P>
@@ -263,7 +263,7 @@ const PAGES: Page[] = [
         ]} />
 
         <H id="sub-try">Try it</H>
-        <P>In Create, voxelise a model, open Transform and choose Subdivide. Start with 3 generations and 6 regions. Use New Variation for another outcome from the same settings. The Result panel plays the generations one by one.</P>
+        <P>In Create, voxelise a model, open Modify and choose Subdivide. Start with 3 generations and 6 regions. Use New Variation for another outcome from the same settings. The Result panel plays the generations one by one.</P>
 
         <H id="sub-limits">Limits</H>
         <P>The result returns to the voxel grid, so detail finer than a cell is lost there. Subdivide works up to 128³, at most 6 generations and 12 regions, and stops splitting at 400,000 faces.</P>

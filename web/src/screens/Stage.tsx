@@ -950,7 +950,7 @@ function FocusStrip() {
   const steps: { id: StageName; t: string; icon: string; d: string; done: boolean }[] = [
     { id: 'model', t: 'Model', icon: 'model', d: 'The model as it was opened.', done: st.model },
     { id: 'voxels', t: 'Voxels', icon: 'grid', d: 'The model as a grid of cells.', done: st.grid },
-    { id: evolve ? 'evolve' : 'quantum', t: st.mode === 'subdivide' ? 'Subdivide' : evolve ? 'Evolve' : 'Result', icon: 'quantum', d: 'The grid after the transform.', done: st.proc },
+    { id: evolve ? 'evolve' : 'quantum', t: st.mode === 'subdivide' ? 'Subdivide' : evolve ? 'Evolve' : 'Result', icon: 'quantum', d: 'The grid after Modify.', done: st.proc },
     { id: 'mesh', t: 'Mesh', icon: 'print', d: 'The printable surface.', done: st.mesh },
   ]
   // the scan sweep belongs to the quantum step (and is a piece in the library)

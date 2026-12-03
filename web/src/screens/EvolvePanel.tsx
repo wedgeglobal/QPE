@@ -270,7 +270,7 @@ function EmptyState() {
       {loading ? <Empty>Evolving the nations turn by turn…</Empty>
         : !grid ? <Empty>Voxelise a model first.</Empty>
         : off ? <Empty>Evolve is not the quantum mode. Choose it to split the model into nations that evolve turn by turn; their history plays here.</Empty>
-        : <Empty>Nothing evolved yet. Run Transform again, or check Runtime for an error.</Empty>}
+        : <Empty>Nothing evolved yet. Run Modify again, or check Runtime for an error.</Empty>}
       {!loading && grid && off && (
         <div className="ev-row">
           <Pill tip="Use Evolve" desc="Sets the method to Evolve and runs it on this grid." onClick={() => setQ({ mode: 'nations' })}>Use Evolve</Pill>

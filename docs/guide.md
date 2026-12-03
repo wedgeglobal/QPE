@@ -69,7 +69,7 @@ the same in Create and Visual.
    - values: *coverage* (the default) stores how much of each voxel the model occupies, so the
      0.5 level is the model's true surface; *0 or 1* counts every voxel the surface touches as
      solid, and the model comes out about half a voxel fat.
-3. **Transform**: choose an engine.
+3. **Modify**: choose an engine.
    - *Blur*: a quantum circuit spreads every cell into its neighbours. On **Simulator** it is
      a simulation of Quantum Blur Core that updates as you drag Strength and Reach. On **Atlas API**
      it runs `blur-core-v1`; set your key with the Atlas button (top right), then submit. Results

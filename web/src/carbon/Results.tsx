@@ -1,8 +1,8 @@
 // The right column. Sculpt: what the open step produced, read-only apart from playing a history.
 // Present: the composition over the view, and animation and output.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, IconButton, Slider } from '@carbon/react'
-import { PauseFilled, PlayFilledAlt, SidePanelClose, SidePanelOpen } from '@carbon/react/icons'
+import { ChevronDown, PauseFilled, PlayFilledAlt, SidePanelClose, SidePanelOpen } from '@carbon/react/icons'
 import { useStore, mm } from '../store'
 import type { SubdivAsk } from '../api'
 import { ExportOut, GridOut, ModelOut, PrintOut, QuantumOut, SliceOut } from '../screens/OutputPane'
@@ -85,6 +85,10 @@ function Properties() {
   const grid = useStore((s) => s.grid)
   const proc = useStore((s) => s.proc)
   const report = useStore((s) => s.report)
+  // folded while the Modify step is open, to leave the room to the slice, the layers and the result
+  const step = useStore((s) => stepOf(s.focus.stage))
+  const [open, setOpen] = useState(step !== 'transform')
+  useEffect(() => { setOpen(step !== 'transform') }, [step])
   const rows: [string, string, string?][] = []
   if (model) {
     rows.push(['Name', model.builtin ? 'Test cup' : model.file])
@@ -98,12 +102,16 @@ function Properties() {
     const jobs = grid.tiles.cube.jobs
     rows.push(['Atlas jobs', int(jobs), 'for one Blur on Atlas'])
   }
-  if (proc) rows.push(['Transform', METHOD_NAME[methodOf(proc.mode)], proc.run])
+  if (proc) rows.push(['Modify', METHOD_NAME[methodOf(proc.mode)], proc.run])
   if (report) rows.push(['Surface', `${int(report.faces)} faces`, report.watertight ? 'watertight' : 'open'])
   return (
-    <section className="cq-props" aria-label="Properties">
-      <h2 className="cq-props__t">Properties</h2>
-      {rows.length === 0 ? <p className="cq-note">No model yet.</p> : (
+    <section className={'cq-props' + (open ? '' : ' cq-props--shut')} aria-label="Properties">
+      <h2 className="cq-props__t">
+        <button type="button" className="cq-props__fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <ChevronDown size={16} className="cq-props__chev" />Properties
+        </button>
+      </h2>
+      {!open ? null : rows.length === 0 ? <p className="cq-note">No model yet.</p> : (
         <dl className="cq-props__list">
           {rows.map(([k, v, note]) => (
             <div key={k} className="cq-props__row">
@@ -131,6 +139,8 @@ function SculptResults() {
           <>
             {mode === 'subdivide' && <Playback unit="generation" />}
             <QuantumOut />
+            <SliceOut />
+            <GridOut />
             {mode === 'subdivide' ? <SubdivSections /> : mode === 'nations' ? <EvolveSections /> : mode ? <QuantumSections /> : null}
           </>
         )}

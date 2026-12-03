@@ -25,7 +25,7 @@ history is kept with it.
 | --- | --- |
 | **1 Model** | Start with a template or open your own file: `.fbx` `.glb` `.gltf` `.obj` `.stl` `.ply` `.off`, or a `.zip` asset pack with its texture maps. Sizes are read in millimetres. |
 | **2 Voxelise** | The model becomes a grid of 16³ to 256³ cells. |
-| **3 Transform** | An engine reshapes the grid: Blur, Evolve or Subdivide (see below). |
+| **3 Modify** | An engine reshapes the grid: Blur, Evolve or Subdivide (see below). |
 | **4 Mesh** | A watertight, printable surface is cut from the result, with a print check. |
 | **5 Export** | The mesh is saved together with a record of every setting that produced it. |
 
@@ -37,7 +37,7 @@ panel on the right keeps the model's size, faces and grid in view.
 
 ## Engines
 
-Each transform is an engine: a procedure whose decisions come from measurement.
+Each modifier is an engine: a procedure whose decisions come from measurement.
 
 | Engine | What it does | Quantum source |
 | --- | --- | --- |

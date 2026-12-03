@@ -560,6 +560,13 @@ export const FAMILIES: FamilyDef[] = [
   { id: 'stages', title: 'Stages', desc: 'Model, voxels, quantum and mesh side by side', modules: STAGES_MODULES },
   ...NAV_FAMILIES, ...GLYPH_FAMILIES, ...DATA_FAMILIES, ...CONTROL_FAMILIES,
   { id: 'charts', title: 'Infographics', desc: 'The Quantum properties, animated: circuit, register, qubit bars, density bars, figures', modules: CHARTS_MODULES },
+  {
+    id: 'subdivide', title: 'Subdivide', desc: 'The settings of a Subdivide run and what it made',
+    modules: [
+      { family: 'subdivide', id: 'v1', label: 'settings', desc: 'Generations, regions, extrusion and how the folds are drawn, as they are set.', slot: 'tl', render: () => <glyphs.SubdivSettings /> },
+      { family: 'subdivide', id: 'v2', label: 'result', desc: 'Faces from the cage to the last generation, and the cells grown and carved.', slot: 'tr', render: (ctx) => <glyphs.SubdivResult ctx={ctx} /> },
+    ],
+  },
   { id: 'evolve', title: 'Evolve', desc: 'Nations: roster, territory over the history, chronicle, relations, record, log, one nation', modules: EVOLVE_MODULES },
   {
     id: 'param', title: 'Parameters', desc: 'Any setting as a readout: its name, its value and where it sits in its range',
@@ -574,8 +581,10 @@ export const CATEGORIES: { id: string; title: string; icon: string; fams: Family
   { id: 'charts', title: 'Infographics', icon: 'quantum', fams: ['charts'] },
   { id: 'params', title: 'Parameters', icon: 'sliceTool', fams: ['param'] },
   { id: 'nav', title: 'Navigation', icon: 'navigate', fams: ['steps', 'timeline', 'bars', 'indexes', 'captures'] },
+  { id: 'blur', title: 'Blur', icon: 'quantum', fams: ['blur'] },
   { id: 'evolve', title: 'Evolve', icon: 'entangle', fams: ['evolve'] },
-  { id: 'glyphs', title: 'Quantum glyphs', icon: 'quantum', fams: ['backend', 'register', 'rotation', 'shots', 'processing', 'blur', 'pulse', 'usage'] },
+  { id: 'subdivide', title: 'Subdivide', icon: 'grid', fams: ['subdivide'] },
+  { id: 'glyphs', title: 'Quantum glyphs', icon: 'quantum', fams: ['backend', 'register', 'rotation', 'shots', 'processing', 'pulse', 'usage'] },
   { id: 'data', title: 'Data and runtime', icon: 'grid', fams: ['sheet', 'meta', 'cards', 'figures', 'density', 'runtime', 'tiles', 'field', 'values', 'levels', 'slicecard', 'stages'] },
   { id: 'controls', title: 'Controls', icon: 'orbit', fams: ['dials', 'numbers', 'viewcam'] },
 ]
