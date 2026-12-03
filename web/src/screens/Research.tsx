@@ -480,7 +480,7 @@ export function Essay() {
   return (
           <article className="rs__col">
             <header className="rs__head">
-              <h1 className="rs__t">Quantum Craft</h1>
+              <h1 className="rs__t">Quantum Authorship</h1>
               <p className="rs__sub">Who is the author of a sculpture carved by quantum measurement?</p>
             </header>
 

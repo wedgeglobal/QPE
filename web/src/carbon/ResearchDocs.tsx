@@ -68,7 +68,7 @@ const LOG: { date: string; t: string; d: string; to: PageId }[] = [
   { date: '2 December 2026', t: 'Asset packs and more formats', d: 'FBX, GLB, glTF and USDZ open directly. A .zip from Fab or Quixel is unpacked into its mesh and maps.', to: 'import' },
   { date: '2 December 2026', t: 'Quantum Agent, planned', d: 'A place on the roadmap: the whole pipeline as tools an AI agent can run, one piece or a batch.', to: 'agent' },
   { date: '1 December 2026', t: 'Quantum Subdivision, in Beta', d: 'A third transform: faces split generation by generation, and a measurement sets how each region folds.', to: 'subdivide' },
-  { date: 'October 2026', t: 'Quantum Craft', d: 'The essay: who is the author of a sculpture carved by quantum measurement?', to: 'essay' },
+  { date: 'October 2026', t: 'Quantum Authorship', d: 'The essay: who is the author of a sculpture carved by quantum measurement?', to: 'essay' },
 ]
 
 // every chapter has its own address, #research/<slug>, so a link opens it and Back and Forward move between chapters
@@ -107,8 +107,8 @@ const PAGES: Page[] = [
     ),
   },
   {
-    id: 'essay', slug: 'quantum-craft', group: 'Essay', t: 'Quantum Craft', date: 'October 2026',
-    lead: 'Simulating a new craftsmanship in the computer, where quantum measurement takes part in making 3D form.',
+    id: 'essay', slug: 'quantum-authorship', group: 'Essay', t: 'Quantum Authorship', date: 'October 2026',
+    lead: 'Co-creating with uncertainty: designers co-author 3D form with quantum measurement, instead of handcrafting or fully controlling it.',
     anchors: [...SECTIONS, ...BACK].map((s) => ({ id: s.id, t: s.t })),
     body: () => <div className="rs cq-doc__essay"><Essay /></div>,
   },
