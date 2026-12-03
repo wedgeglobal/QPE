@@ -5,9 +5,9 @@
 import { useRef, useState, type ReactNode } from 'react'
 import {
   Accordion, AccordionItem, ActionableNotification, Button, Checkbox, InlineLoading, InlineNotification, NumberInput, RadioTile, Select, SelectItem,
-  Tag, TextInput, TileGroup, Toggle, Tooltip,
+  Tag, TextInput, TileGroup, Toggle,
 } from '@carbon/react'
-import { ArrowRight, CheckmarkFilled, CircleDash, Download, Incomplete, Information, Locked, Play, Renew, Upload } from '@carbon/react/icons'
+import { ArrowRight, CheckmarkFilled, CircleDash, Download, Incomplete, Locked, Play, Renew, Upload } from '@carbon/react/icons'
 import { useStore, evolveCells, type Stage as StageName } from '../store'
 import { hasHistory, type ExportFormat, type Field, type Fill, type Mode, type UpAxis, type Values, type VFilter } from '../api'
 import { IN_BROWSER } from '../engine'
@@ -15,7 +15,7 @@ import { MODEL_EXT } from '../screens/modelExt'
 import { ShapePicker } from '../screens/Shapes'
 import { FINISHES, finishOf, setFinish, type Finish } from '../screens/finish'
 import { AxisToggle } from '../qs/Segmented'
-import { Choice, FieldLabel, Note, Param } from './controls'
+import { Choice, FieldLabel, Info, Note, Param } from './controls'
 
 export type StepId = 'model' | 'voxels' | 'transform' | 'mesh' | 'export'
 export const stepOf = (s: StageName): StepId => (s === 'evolve' || s === 'scan' || s === 'quantum' ? 'transform' : s)
@@ -129,9 +129,7 @@ export function Workflow() {
       </div>
       <footer className="cq-flow__foot">
         <Toggle id="cq-auto" size="sm" labelText="Process Automatically" hideLabel toggled={st.auto} onToggle={(v) => st.setAuto(v)} />
-        <Tooltip align="top-left" label={st.auto ? 'Steps run again when a setting changes. Atlas always waits for its button.' : 'Each step waits for its button.'}>
-          <button type="button" className="cq-info" aria-label="About processing automatically"><Information size={16} /></button>
-        </Tooltip>
+        <Info about="About processing automatically" align="top-left">{st.auto ? 'Steps run again when a setting changes. The Atlas API always waits for its button.' : 'Each step waits for its button.'}</Info>
       </footer>
     </aside>
   )
@@ -327,8 +325,8 @@ function Dice() {
   const setQ = useStore((s) => s.setQ)
   return (
     <>
-      <Choice label="Random numbers from" value={q.source} onChange={(v) => setQ({ source: v })} options={[{ value: 'local', label: 'Simulator' }, { value: 'qrng', label: 'Atlas API' }]}
-        help="Everything random in the run draws on these: how the form is split into regions, what each region is asked, what each measurement gives. Simulator makes them here with a seeded generator: free, no key, repeatable. Atlas API asks Moth’s quantum platform for measured random bytes. It needs an API key and uses credits."
+      <Choice label="RNG source" value={q.source} onChange={(v) => setQ({ source: v })} options={[{ value: 'local', label: 'Simulator' }, { value: 'qrng', label: 'Atlas API' }]}
+        help="The random number generator (RNG) behind every choice in the run. Simulator is a seeded generator in the app: free and repeatable. Atlas API uses comet-qrng-v1, a quantum random number generator (QRNG): it needs an API key and uses credits."
         note={q.source === 'qrng' ? 'One Atlas job (5 credits) returns a pool of random bytes. After that, changing a setting reuses the same bytes.' : 'A seeded generator in the app. Nothing is sent to Atlas.'} />
       {q.source === 'qrng' && (
         <Choice label="Measured on" value={q.device} onChange={(v) => setQ({ device: v })} options={[{ value: 'emu', label: 'Atlas simulator' }, { value: 'qpu', label: 'Real chip' }]}

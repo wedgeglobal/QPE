@@ -1,7 +1,16 @@
 // Small wrappers over Carbon's form controls, so a step reads as a short list of labelled settings.
 import { useId, type ReactNode } from 'react'
-import { ContentSwitcher, Slider, Switch, Toggletip, ToggletipButton, ToggletipContent } from '@carbon/react'
+import { ContentSwitcher, Slider, Switch, Tooltip } from '@carbon/react'
 import { Information } from '@carbon/react/icons'
+
+/** The one info icon of the app: hover or focus it and its explanation shows above, at once. */
+export function Info({ about, children, align = 'top' }: { about: string; children: ReactNode; align?: 'top' | 'top-left' | 'top-right' | 'bottom' | 'bottom-left' | 'bottom-right' }) {
+  return (
+    <Tooltip align={align} autoAlign enterDelayMs={0} leaveDelayMs={80} label={children}>
+      <button type="button" className="cq-info" aria-label={about}><Information size={16} /></button>
+    </Tooltip>
+  )
+}
 
 /** A label with its value on the right and, when there is something to explain, an info button. */
 export function FieldLabel({ label, value, help }: { label: ReactNode; value?: ReactNode; help?: ReactNode }) {
@@ -9,10 +18,7 @@ export function FieldLabel({ label, value, help }: { label: ReactNode; value?: R
     <div className="cq-field__label">
       <span className="cq-field__k">{label}</span>
       {help && (
-        <Toggletip align="bottom" autoAlign>
-          <ToggletipButton label={typeof label === 'string' ? `About ${label}` : 'More'}><Information size={14} /></ToggletipButton>
-          <ToggletipContent><p>{help}</p></ToggletipContent>
-        </Toggletip>
+        <Info about={typeof label === 'string' ? `About ${label}` : 'More'}>{help}</Info>
       )}
       {value != null && <span className="cq-field__v">{value}</span>}
     </div>
