@@ -1,4 +1,4 @@
-// Quantum OS: an app for sculpting with quantum processes, on IBM's Carbon Design System.
+// QPE: an app for sculpting with quantum processes, on IBM's Carbon Design System.
 // Three places in the header. Sculpt makes the geometry in four steps down the left (model, voxels,
 // transform, mesh) with the view in the middle and what the open step produced on the right. Present
 // composes the view over the result, animates it and captures it. Research holds the research.

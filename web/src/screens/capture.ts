@@ -53,7 +53,7 @@ export async function screenshot(): Promise<void> {
       c.height = video.videoHeight
       c.getContext('2d')!.drawImage(video, 0, 0)
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
-      if (blob) download(blob, `quantum-os-${stamp()}.png`)
+      if (blob) download(blob, `qpe-${stamp()}.png`)
     })
   } finally {
     stream.getTracks().forEach((t) => t.stop())
@@ -75,7 +75,7 @@ export async function toggleRecording(): Promise<void> {
     recorder = null
     usePresent.getState().setRecording(false)
     usePresent.getState().setBare(false)
-    download(new Blob(chunks, { type: type || 'video/webm' }), `quantum-os-${stamp()}.webm`)
+    download(new Blob(chunks, { type: type || 'video/webm' }), `qpe-${stamp()}.webm`)
   }
   // a framed artboard records only itself where the browser can crop a tab capture to an element
   const view = document.querySelector<HTMLElement>('.stage__view')
@@ -186,7 +186,7 @@ export async function recordTake({ sec, format, size }: { sec: number; format: '
       const blob = new Blob(chunks, { type: mime.split(';')[0] })
       // an empty take is a failure, not a file
       if (!blob.size) { rej(new Error(`Nothing was recorded at ${c.width} × ${c.height}${failed ? `: ${failed}` : ''}. Try a smaller size or WebM.`)); return }
-      download(blob, `quantum-os-${c.width}x${c.height}-${stamp()}.${ext}`)
+      download(blob, `qpe-${c.width}x${c.height}-${stamp()}.${ext}`)
       res()
     }
   })
@@ -264,7 +264,7 @@ export async function exportFrame(engine: Engine | undefined, w: number, h: numb
       URL.revokeObjectURL(i.src)
     }
     const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
-    if (blob) download(blob, `quantum-os-${name}-${w}x${h}-${stamp()}.png`)
+    if (blob) download(blob, `qpe-${name}-${w}x${h}-${stamp()}.png`)
   })
 }
 
@@ -273,11 +273,11 @@ export async function exportGlb(engine: Engine | undefined): Promise<void> {
   if (!engine) return
   const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
   const data = await new GLTFExporter().parseAsync(engine.exportable(), { binary: true, onlyVisible: true })
-  download(new Blob([data as ArrayBuffer], { type: 'model/gltf-binary' }), `quantum-os-${stamp()}.glb`)
+  download(new Blob([data as ArrayBuffer], { type: 'model/gltf-binary' }), `qpe-${stamp()}.glb`)
 }
 
 export async function renderStill(engine: Engine | undefined, scale = 3): Promise<void> {
   if (!engine) return
   const blob = await engine.render(scale)
-  if (blob) download(blob, `quantum-os-render-${scale}x-${stamp()}.png`)
+  if (blob) download(blob, `qpe-render-${scale}x-${stamp()}.png`)
 }

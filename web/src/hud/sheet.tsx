@@ -75,7 +75,7 @@ export function DataSheet({ ctx }: { ctx: HudCtx }) {
       ]
   return (
     <div className="qs-sheet">
-      <div className="qs-sheet__title">Quantum OS</div>
+      <div className="qs-sheet__title">QPE</div>
       <Section title="Session" rows={[['Model', file], ['Run', ctx.proc?.run ?? ctx.q.run], ['Method', METHOD[mode] ?? mode]]} />
       <Section title="Progress" rows={[['Steps done', `${done} of 4`], ['Showing', ctx.steps.labels[ctx.steps.live]?.[0] ?? ctx.view], ['Pipeline', <Bar share={done / 4} />]]} />
       <Section title="Form" rows={[

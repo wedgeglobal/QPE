@@ -118,7 +118,7 @@ export async function savePng(el: HTMLElement, name: string, scale = 3) {
   }).finally(() => { restore(); if (ink) el.classList.remove(ink) })
   const a = document.createElement('a')
   a.href = url
-  a.download = `quantum-os-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${stamp()}.png`
+  a.download = `qpe-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${stamp()}.png`
   a.click()
 }
 
