@@ -31,7 +31,7 @@ function activity(s: ReturnType<typeof useStore.getState>, p: ReturnType<typeof 
   if (!model) return { id: 'w0', t: 'Waiting · start with a template or open a model', busy: false, tone: 'wait' }
   if (!grid) return { id: 'w1', t: auto ? 'Waiting for the grid' : 'Waiting · voxelise the model', busy: false, tone: 'wait' }
   if (stale.vox) return { id: 'w2', t: 'Waiting · settings changed: voxelise again', busy: false, tone: 'wait' }
-  if (!proc) return { id: 'w3', t: q.mode === 'atlas' ? 'Waiting · run on Atlas' : `Waiting · run ${evolve ? 'Evolve' : 'the quantum step'}`, busy: false, tone: 'wait' }
+  if (!proc) return { id: 'w3', t: q.mode === 'atlas' ? 'Waiting · run on Atlas API' : `Waiting · run ${evolve ? 'Evolve' : 'the quantum step'}`, busy: false, tone: 'wait' }
   if (stale.proc) return { id: 'w4', t: `Waiting · settings changed: run ${evolve ? 'Evolve' : 'the quantum step'} again`, busy: false, tone: 'wait' }
   if (!report) return { id: 'w5', t: 'Waiting · build the mesh', busy: false, tone: 'wait' }
   if (stale.mesh) return { id: 'w6', t: 'Waiting · settings changed: build the mesh again', busy: false, tone: 'wait' }

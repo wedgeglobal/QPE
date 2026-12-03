@@ -70,13 +70,13 @@ the same in Create and Visual.
      0.5 level is the model's true surface; *0 or 1* counts every voxel the surface touches as
      solid, and the model comes out about half a voxel fat.
 3. **Transform**: choose an engine.
-   - *Blur*: a quantum circuit spreads every cell into its neighbours. On **This computer** it is
-     an emulation of Quantum Blur Core that updates as you drag Strength and Reach. On **Atlas**
+   - *Blur*: a quantum circuit spreads every cell into its neighbours. On **Simulator** it is
+     a simulation of Quantum Blur Core that updates as you drag Strength and Reach. On **Atlas API**
      it runs `blur-core-v1`; set your key with the Atlas button (top right), then submit. Results
      are cached in `grids/` and never submitted twice.
    - *Evolve*: the form splits into nations that evolve turn by turn (see "Evolve" below). Set
      Nations and Turns; New Variation gives another outcome from the same settings. The random
-     numbers come from this computer or from Atlas (`comet-qrng-v1`). Evolve is limited by the
+     numbers come from the simulator or from the Atlas API (`comet-qrng-v1`). Evolve is limited by the
      number of cells it computes (6 million), not by grid size.
    - *Subdivide* (Beta): faces split generation by generation, and a measurement sets how each
      region folds and extrudes.

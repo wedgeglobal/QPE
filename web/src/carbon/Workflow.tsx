@@ -83,14 +83,14 @@ export function Workflow() {
   let qAct: Action, qSecond: Action | null = null
   const submit = () => { st.process({ submit: true }) }
   if (needsKey) qAct = { label: 'Add API Key', icon: Play, go: () => useStore.setState({ keyOpen: true }) }
-  else if (running) qAct = { label: 'Running on Atlas…', icon: Play, go: () => {}, disabled: true }
+  else if (running) qAct = { label: 'Running on Atlas API…', icon: Play, go: () => {}, disabled: true }
   else if (atlas) {
     if (procFits && !stale.proc) { qAct = { label: 'Next: Mesh', go: () => go('mesh') }; qSecond = { label: 'Run Again', icon: Renew, go: submit } }
-    else qAct = { label: 'Run on Atlas', icon: Play, go: submit, disabled: qBusy }
+    else qAct = { label: 'Run on Atlas API', icon: Play, go: submit, disabled: qBusy }
   } else if (dice) {
     if (procFits && proc?.qrng && !stale.proc) { qAct = { label: 'Next: Mesh', go: () => go('mesh') }; qSecond = { label: 'Run Again', icon: Renew, go: submit } }
     else if (st.pool) { qAct = { label: 'Run', icon: Play, go: () => { st.process() }, disabled: qBusy }; qSecond = { label: 'Run Again', icon: Renew, go: submit } }
-    else qAct = { label: 'Run on Atlas', icon: Play, go: submit, disabled: qBusy }
+    else qAct = { label: 'Run on Atlas API', icon: Play, go: submit, disabled: qBusy }
   } else if (procFits && !stale.proc) qAct = { label: 'Next: Mesh', go: () => go('mesh') }
   else qAct = { label: 'Run', icon: Play, go: () => { st.process() }, disabled: qBusy || !grid }
 
@@ -282,8 +282,9 @@ function BlurSettings() {
   return (
     <>
       <Choice label="Run on" value={where} onChange={(v) => st.setQ({ mode: v === 'atlas' ? 'atlas' : 'emulator' })}
-        options={[{ value: 'local', label: 'This computer' }, { value: 'atlas', label: 'Atlas' }]}
-        note={where === 'atlas' ? 'Quantum Blur Core on Atlas. Large grids go as several jobs; results are cached and never paid for twice.' : 'An emulation of Quantum Blur Core. It updates as you drag.'} />
+        options={[{ value: 'local', label: 'Simulator' }, { value: 'atlas', label: 'Atlas API' }]}
+        help="Simulator imitates the quantum circuit here, in the app. It is free, needs no key and updates as you drag. Atlas API sends the job to Moth’s quantum platform and brings back the real result. It needs an API key, uses credits and takes a little longer."
+        note={where === 'atlas' ? 'Quantum Blur Core through the Atlas API. Large grids go as several jobs; results are cached and never paid for twice.' : 'A simulation of Quantum Blur Core. It updates as you drag.'} />
       {gauss ? (
         <Param label="Sigma" value={q.sigma} min={0.3} max={3} step={0.1} format={(v) => v.toFixed(1)} onChange={(v) => st.setQ({ sigma: v })} />
       ) : (
@@ -326,12 +327,12 @@ function Dice() {
   const setQ = useStore((s) => s.setQ)
   return (
     <>
-      <Choice label="Random numbers from" value={q.source} onChange={(v) => setQ({ source: v })} options={[{ value: 'local', label: 'This computer' }, { value: 'qrng', label: 'Atlas' }]}
-        help="Everything random in the run draws on these: how the form is split into regions, what each region is asked, what each measurement gives."
-        note={q.source === 'qrng' ? 'One Atlas job (5 credits) returns a pool of random bytes. After that, changing a setting reuses the same bytes.' : 'A seeded generator. Nothing is sent to Atlas.'} />
+      <Choice label="Random numbers from" value={q.source} onChange={(v) => setQ({ source: v })} options={[{ value: 'local', label: 'Simulator' }, { value: 'qrng', label: 'Atlas API' }]}
+        help="Everything random in the run draws on these: how the form is split into regions, what each region is asked, what each measurement gives. Simulator makes them here with a seeded generator: free, no key, repeatable. Atlas API asks Moth’s quantum platform for measured random bytes. It needs an API key and uses credits."
+        note={q.source === 'qrng' ? 'One Atlas job (5 credits) returns a pool of random bytes. After that, changing a setting reuses the same bytes.' : 'A seeded generator in the app. Nothing is sent to Atlas.'} />
       {q.source === 'qrng' && (
-        <Choice label="Measured on" value={q.device} onChange={(v) => setQ({ device: v })} options={[{ value: 'emu', label: 'Simulator' }, { value: 'qpu', label: 'Real chip' }]}
-          help="The simulator returns pseudo-random bytes. A real chip is an IBM quantum processor; it takes about two minutes." />
+        <Choice label="Measured on" value={q.device} onChange={(v) => setQ({ device: v })} options={[{ value: 'emu', label: 'Atlas simulator' }, { value: 'qpu', label: 'Real chip' }]}
+          help="The Atlas simulator returns pseudo-random bytes. A real chip is an IBM quantum processor; it takes about two minutes." />
       )}
     </>
   )
