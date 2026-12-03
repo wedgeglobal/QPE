@@ -1,4 +1,4 @@
-// The built-in templates of the Render view: whole layouts made of library pieces, switched from the
+// The built-in templates of the Visual view: whole layouts made of library pieces, switched from the
 // strip above the view. A template only chooses pieces and where they sit; shading, motion and the
 // frame stay as they are. Saving one makes it a composition of your own.
 import type { Saved } from '../present'

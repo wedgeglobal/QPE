@@ -18,13 +18,13 @@ export const BACKDROPS = [
 
 /** Viewport shading, as the view bar offers it. Each maps onto the store's shading and its material switch:
  *  Solid is the form in one grey, Material is the model's own colour, Rendered is the quantum colouring
- *  (the data colours or the entanglement shader, chosen in Render). */
+ *  (the data colours or the entanglement shader, chosen in Visual). */
 export type Display = 'wire' | 'solid' | 'material' | 'rendered'
 export const DISPLAYS: { id: Display; icon: string; t: string; d: string }[] = [
   { id: 'wire', icon: 'wire', t: 'Wireframe', d: 'Edges only: voxels as a lattice, meshes as triangles.' },
   { id: 'solid', icon: 'solid', t: 'Solid', d: 'The form alone, in one grey.' },
   { id: 'material', icon: 'material', t: 'Material', d: 'The colour of the model’s own material, carried onto the voxels, the result and the mesh.' },
-  { id: 'rendered', icon: 'rendered', t: 'Rendered', d: 'Coloured by the quantum data: cell values, Evolve’s nations, or the entanglement shader. The colouring is chosen in Render.' },
+  { id: 'rendered', icon: 'rendered', t: 'Rendered', d: 'Coloured by the quantum data: cell values, Evolve’s nations, or the entanglement shader. The colouring is chosen in Visual.' },
 ]
 export const displayOf = (shading: Shading, matOn: boolean, hasMaterial: boolean): Display =>
   shading === 'wire' ? 'wire' : shading === 'solid' ? (matOn && hasMaterial ? 'material' : 'solid') : 'rendered'

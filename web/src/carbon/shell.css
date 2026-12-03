@@ -323,7 +323,7 @@ button.cq-tile:active { background: var(--cds-button-primary-active); }
 .cq-method__t .cds--tag { margin: 0; }
 .cq-docs__nav { scrollbar-gutter: stable; }
 
-/* the Render view's template strip sits beside the stage strip */
+/* the Visual view's template strip sits beside the stage strip */
 .stage__bar .focus-strip { flex: 0 1 auto; }
 .focus-strip--tpl { gap: 8px; margin-left: 16px; margin-right: auto; }
 .focus-strip__label { font: 400 12px/1 var(--qs-sans); letter-spacing: .32px; color: var(--cds-text-secondary); }
@@ -383,3 +383,8 @@ button.cq-tile:active { background: var(--cds-button-primary-active); }
 .cq .cds--content-switcher-btn + .cds--content-switcher-btn:not(.cds--content-switcher--selected), .cq .qs-seg > .qs-seg__item + .qs-seg__item:not(.qs-seg__item--on) { box-shadow: inset 1px 0 0 var(--cds-background) !important; }
 .cq .cds--content-switcher--selected + .cds--content-switcher-btn, .cq .qs-seg > .qs-seg__item--on + .qs-seg__item { box-shadow: none !important; }
 .cq .cds--content-switcher-btn.cds--content-switcher--selected, .cq .qs-seg > .qs-seg__item--on { background: var(--cds-background-inverse) !important; color: var(--cds-text-inverse) !important; }
+
+/* no word is left alone on the last line: body copy wraps pretty, headings balance */
+body { text-wrap: pretty; }
+h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
+.cq-tile__t, .cq-start__t { text-wrap: balance; }
