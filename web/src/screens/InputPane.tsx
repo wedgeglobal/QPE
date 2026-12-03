@@ -92,7 +92,7 @@ function ModelIn() {
         <Buttons>
           <Button kind="primary" onClick={() => file.current?.click()} tip="Open a mesh" desc={MODEL_EXT.join(' ')}>Open file…</Button>
         </Buttons>
-        <Row label="Or start from a shape"><ShapePicker /></Row>
+        <Row label="Or start with a template"><ShapePicker /></Row>
         {st.recent.length > 0 && (
           <Select label="Recent" value={model?.file ?? ''}
             options={[{ value: '', label: model ? '—' : 'Choose…' }, ...st.recent.map((r) => ({ value: r.name, label: `${r.name} · ${r.mb} MB` }))]}

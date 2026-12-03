@@ -29,8 +29,8 @@ export function AppHeader() {
   // the name opens Home (the entry page); the model and everything made from it stay as they are
   const home = () => { setTab('lab'); useShell.getState().setHome(true) }
   return (
-    <Header aria-label="QPE">
-      <HeaderName href="#" prefix="QPE" onClick={(e: { preventDefault: () => void }) => { e.preventDefault(); home() }}>Quantum Procedural Engine</HeaderName>
+    <Header aria-label="Quantum Procedural Engine">
+      <HeaderName href="#" prefix="" onClick={(e: { preventDefault: () => void }) => { e.preventDefault(); home() }}>Quantum Procedural Engine</HeaderName>
       <HeaderNavigation aria-label="QPE">
         {TABS.map((t) => (
           <HeaderMenuItem key={t.id} href={t.id === 'lab' ? '#' : `#${t.id}`} isActive={tab === t.id} data-tip={t.t} data-tip-desc={t.d} data-tip-side="bottom" onClick={(e: { preventDefault: () => void }) => { e.preventDefault(); setTab(t.id); useShell.getState().setHome(false) }}>{t.t}</HeaderMenuItem>

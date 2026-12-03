@@ -28,7 +28,7 @@ function activity(s: ReturnType<typeof useStore.getState>, p: ReturnType<typeof 
     const len = passLength(p.stageReel, p.cycles), t = clockOf(p, now)
     return { id: 'anim', t: `Animation playing${len ? ` · ${(t % len).toFixed(0)} of ${len.toFixed(0)} s` : ''}`, busy: true, tone: 'busy', share: len ? (t % len) / len : null }
   }
-  if (!model) return { id: 'w0', t: 'Waiting · start from a shape or import a model', busy: false, tone: 'wait' }
+  if (!model) return { id: 'w0', t: 'Waiting · start with a template or open a model', busy: false, tone: 'wait' }
   if (!grid) return { id: 'w1', t: auto ? 'Waiting for the grid' : 'Waiting · voxelise the model', busy: false, tone: 'wait' }
   if (stale.vox) return { id: 'w2', t: 'Waiting · settings changed: voxelise again', busy: false, tone: 'wait' }
   if (!proc) return { id: 'w3', t: q.mode === 'atlas' ? 'Waiting · run on Atlas' : `Waiting · run ${evolve ? 'Evolve' : 'the quantum step'}`, busy: false, tone: 'wait' }
