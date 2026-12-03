@@ -1,6 +1,6 @@
 // OUTPUT: what each step produced. Read-only readouts and charts, plus the export.
 import { hasHistory } from '../api'
-import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import { useStore, mm } from '../store'
 import { api, type QrngSummary } from '../api'
 import { Segmented } from '../qs/Segmented'
@@ -187,11 +187,12 @@ export function SliceOut() {
   const sec = useSection()
   const g = sec.grid
   const n = g?.n ?? 32
-  const box = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(260)
-  useEffect(() => {
-    const ro = new ResizeObserver(() => box.current && setW(box.current.clientWidth))
-    ro.observe(box.current!)
+  // the card can be folded, and then there is no box to measure: watch it only while it is on the page
+  const box = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
   // only a new grid size re-centres the slice; the index itself is read, not watched
