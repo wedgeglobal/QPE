@@ -4,8 +4,9 @@
 // This panel follows the turn on screen: the turn player, each nation's question, odds and answer,
 // the relationship graph, and the chronicle of the whole history.
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { useStore, TURNS_PER_SECOND, type Morph } from '../store'
-import type { NationAction, NationAsk, NationEvent, NationsHistory, NationTurn } from '../api'
+import { useStore, type Morph } from '../store'
+import { usePresent } from '../present'
+import type { NationAction, NationAsk, SubdivAsk, NationEvent, NationsHistory, NationTurn } from '../api'
 import { Panel } from '../ui/Panel'
 import { Slider } from '../qs/Slider'
 import { Icon } from '../qs/Icon'
@@ -20,8 +21,11 @@ const MORPH_LABEL: Record<Morph, string> = { off: 'Snap', short: 'Morph', long: 
 const ALLIED = 0.5 // nations.ALLIED: a tie this strong is an alliance
 
 // ── words ────────────────────────────────────────────────────────────────────────────────────────
-const QUESTION: Record<NationAsk, string> = { attack: 'Attack?', defend: 'Defend?', explore: 'Explore?' }
-const QUESTION_DESC: Record<NationAsk, string> = {
+const QUESTION: Record<NationAsk | SubdivAsk, string> = { attack: 'Attack?', defend: 'Defend?', explore: 'Explore?', face: 'Faces?', edge: 'Edges?', vertex: 'Corners?' }
+const QUESTION_DESC: Record<NationAsk | SubdivAsk, string> = {
+  face: 'Yes pushes the new face points outward; no pulls them in.',
+  edge: 'Yes pushes the new edge points outward; no pulls them in.',
+  vertex: 'Yes pushes the old corners outward; no pulls them in.',
   attack: 'Yes takes the front layer of its least friendly neighbour; no makes it flee one voxel outward.',
   defend: 'Yes builds a wall near its borders; no splits off its far half as a new nation, if it is big enough.',
   explore: 'Yes heals gaps and grows outward in a cone; no makes its outermost voxels fall off.',
@@ -225,7 +229,7 @@ function NationBlk({ i, history, saga, turn, theme, onClose }: { i: number; hist
   const events = history.turns.slice(1, turn + 1).flatMap((t) => t.events.filter((e) => involves(e, i)).map((e) => ({ t: t.turn, e }))).slice(-5).reverse()
   const alive = (rec.size[i] ?? 0) > 0
   return (
-    <Blk id="ev-nation" label="Picked nation" tools={<button className="ev-close" onClick={onClose} aria-label="Unpick">×</button>}>
+    <Blk id="ev-nation" label="Selected nation" tools={<button className="ev-close" onClick={onClose} aria-label="Deselect">×</button>}>
       <div className="ev-pick">
         <span className="ev-pick__n"><Nat i={i} theme={theme} gone={!alive} /></span>
         <span className="ev-pick__s">{alive ? `${fmt.int(rec.size[i])} voxels` : saga.end[i]?.text ?? 'gone'}</span>
@@ -264,12 +268,12 @@ function EmptyState() {
   return (
     <Blk id="ev-turn" label="Evolve" note={loading ? <Spinner /> : undefined}>
       {loading ? <Empty>Evolving the nations turn by turn…</Empty>
-        : !grid ? <Empty>Voxelise a model first. Evolve then splits it into nations, one qubit each, that attack, defend and explore turn by turn.</Empty>
+        : !grid ? <Empty>Voxelise a model first.</Empty>
         : off ? <Empty>Evolve is not the quantum mode. Choose it to split the model into nations that evolve turn by turn; their history plays here.</Empty>
-        : <Empty>Nothing evolved yet. Change a setting under Quantum, or check the runtime log for an error.</Empty>}
+        : <Empty>Nothing evolved yet. Run Transform again, or check Runtime for an error.</Empty>}
       {!loading && grid && off && (
         <div className="ev-row">
-          <Pill tip="Use Evolve" desc="Switch the quantum step to Evolve and run it on this grid" onClick={() => setQ({ mode: 'nations' })}>Use Evolve</Pill>
+          <Pill tip="Use Evolve" desc="Sets the method to Evolve and runs it on this grid." onClick={() => setQ({ mode: 'nations' })}>Use Evolve</Pill>
         </div>
       )}
       <ul className="ev-rules">
@@ -290,22 +294,26 @@ function TurnBlk({ rec, history, theme }: { rec: NationTurn; history: NationsHis
   const voxels = rec.size.reduce((a, v) => a + v, 0)
   const atEnd = ev.turn >= ev.turns
   const go = (t: number) => { pause(); setTurn(t) }
+  const tps = usePresent((p) => p.stageReel.tps)
   const tally = TALLY.map(([a, label]) => [label, rec.action.filter((x) => x === a).length] as const).filter(([, c]) => c > 0)
   return (
-    <Blk id="ev-turn" label="Turn" note={ev.playing ? `playing · ${TURNS_PER_SECOND} turns/s` : ev.frameTurn !== ev.turn ? 'loading the territory' : undefined}>
+    <Blk id="ev-turn" label="Turn" note={ev.playing ? `playing · ${tps} turns/s` : ev.frameTurn !== ev.turn ? 'loading the territory' : undefined}>
       <div className="heroes">
         <Hero k="Turn" v={ev.turn} unit={`/ ${ev.turns}`} note={ev.turn === 0 ? `founding · ${history.k} nations` : `${fmt.int(voxels)} voxels`} />
         <Hero k="Alive" v={alive} note={`of ${rec.size.length} so far · ${history.total} in all`} />
       </div>
       <Slider label="Scrub" value={ev.turn} min={0} max={Math.max(1, ev.turns)} step={1} ticks={Math.min(Math.max(1, ev.turns), 12)}
         format={(v) => `${v} / ${ev.turns}`} onChange={(v) => go(v)} />
+      {/* one speed for the turns, here and under Animate and output · Evolve turns */}
+      <Slider label="Turns per second" value={tps} min={0.5} max={20} step={0.5} format={(v) => `${v} / s · ${(ev.turns / v).toFixed(0)} s in all`}
+        onChange={(v) => { usePresent.getState().setStageReel({ tps: v }); if (ev.playing) play(v) }} />
       <div className="ev-row">
         <span className="ev-transport">
           <Pill tip="Previous turn" desc="Step one turn back" label="Previous turn" disabled={ev.turn <= 0} onClick={() => go(ev.turn - 1)}>
             <Icon name="chevRight" size={12} style={{ transform: 'scaleX(-1)' }} />
           </Pill>
-          <Pill on={ev.playing} tip={ev.playing ? 'Pause' : atEnd ? 'Replay' : 'Play'} desc={`Play the turns at ${TURNS_PER_SECOND} a second`}
-            onClick={() => (ev.playing ? pause() : play())}>
+          <Pill on={ev.playing} tip={ev.playing ? 'Pause' : atEnd ? 'Replay' : 'Play'} desc={`Play the turns at ${tps} a second`}
+            onClick={() => (ev.playing ? pause() : play(tps))}>
             <Icon name={ev.playing ? 'pause' : atEnd ? 'replay' : 'play'} size={12} />
             {ev.playing ? 'Pause' : atEnd ? 'Replay' : 'Play'}
           </Pill>

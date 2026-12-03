@@ -1,14 +1,14 @@
-"""VDB 式的水平集工具：网格 → 有符号距离场 → 平滑 / 膨胀腐蚀 / 平流 → 网格。
+"""VDB-style level-set tools: mesh → signed distance field → smooth / dilate, erode / advect → mesh.
 
-Houdini 的 VDB 流程是 VDB from Polygons → 在体素上运算 → Convert VDB。它高效主要靠两点：
-只在表面附近存数、算数（稀疏），以及存的是「到表面的有符号距离」（SDF）而不是 0/1。
-距离场里表面的位置精确到体素以下，平滑、偏移、平流都变成对一个标量场的简单运算。
+Houdini's VDB workflow is VDB from Polygons → operate on voxels → Convert VDB. It is efficient mainly for two reasons:
+values are stored and computed only near the surface (sparse), and what is stored is the signed distance to the surface (SDF) rather than 0/1.
+In a distance field the surface is located to below a voxel, and smoothing, offsetting and advection all become simple operations on a scalar field.
 
-这里没有用 OpenVDB 本身，而是用 numpy/scipy 做同样几种运算，并且只在「活动包围盒」里算：
-盒子外面都是背景，不占内存也不参与计算。
+OpenVDB itself is not used here; the same operations are done with numpy/scipy, and only inside the active bounding box:
+outside the box everything is background, which takes no memory and no computation.
 
-约定：sdf < 0 在物体内部，单位是细网格的体素。细网格 = 量子网格 × refine：
-量子计算可以在很粗的网格上做（一个任务），几何细节留在细的水平集里。
+Convention: sdf < 0 is inside the object, in voxels of the fine grid. Fine grid = quantum grid × refine:
+the quantum computation can be done on a very coarse grid (one job) while the geometric detail stays in the fine level set.
 """
 from dataclasses import dataclass, replace
 
@@ -20,9 +20,9 @@ from skimage import measure
 
 import pipeline
 
-SAMPLES_PER_VOXEL = 12        # 每平方体素的表面采样点数：够密，窄带里的距离才准
-BAND = 3                      # 表面两侧各几个体素用精确距离，再远用近似的
-REACH = 4                     # 一步一步推表面时，只在表面两侧这么多格里算，再远的只留正负号
+SAMPLES_PER_VOXEL = 12        # surface sample points per square voxel: dense enough for the distances in the narrow band to be accurate
+BAND = 3                      # voxels on each side of the surface that use exact distance; further out an approximation is used
+REACH = 4                     # when moving the surface step by step, compute only this many cells on each side; further out only the sign is kept
 FIELDS = ("difference", "threshold", "gradient")
 FILTERS = ("none", "gaussian", "mean", "median", "curvature")
 
@@ -31,34 +31,34 @@ def keep_going():
     pass
 
 
-# 循环的每一步会调用一次。服务把它换成「结果已经没人要了就抛异常」的函数，算到一半的就能停下
+# Called once per step of a loop. The service replaces it with a function that raises once nobody wants the result, so work can stop half-way
 checkpoint = keep_going
 
 
 @dataclass
 class LevelSet:
-    sdf: np.ndarray       # 活动包围盒里的有符号距离
-    origin: tuple         # 盒子在细网格里的起点
-    n: int                # 量子网格的边长
-    refine: int           # 细网格每格是量子网格的 1/refine
+    sdf: np.ndarray       # signed distance inside the active bounding box
+    origin: tuple         # where the box starts in the fine grid
+    n: int                # side length of the quantum grid
+    refine: int           # each fine cell is 1/refine of a quantum cell
 
     def with_sdf(self, sdf):
         return replace(self, sdf=np.asarray(sdf, dtype=np.float32))
 
 
-# ── 基本运算 ─────────────────────────────────────────────────────────────
+# ── Basic operations ─────────────────────────────────────────────────────
 
 def _mask_sdf(inside):
-    """由内外掩膜得到的有符号距离，精度是半个体素。"""
+    """Signed distance from an inside/outside mask, accurate to half a voxel."""
     d_out = ndimage.distance_transform_edt(~inside)
     d_in = ndimage.distance_transform_edt(inside)
     return np.where(inside, 0.5 - d_in, d_out - 0.5).astype(np.float32)
 
 
 def _slope(sdf):
-    """|∇sdf|，每个轴取前向、后向差分里较陡的一个。
+    """|∇sdf|, taking on each axis the steeper of the forward and backward differences.
 
-    用中心差分的话，薄壁中间、尖角这些地方两边一正一负会抵消成 0，修正时就会把薄的地方越修越厚。
+    With central differences, the two sides cancel to 0 in the middle of thin walls and at sharp corners, and each correction would make thin places thicker.
     """
     total = np.zeros(sdf.shape, dtype=np.float32)
     for axis in range(3):
@@ -74,7 +74,7 @@ def _slope(sdf):
 
 
 def _gradient_at(sdf, index):
-    """sdf 在这些体素上的梯度（中心差分，盒子边上用单侧差分）。只算这些点。"""
+    """The gradient of sdf at these voxels (central differences, one-sided at the box border). Only these points are computed."""
     parts = []
     for axis in range(3):
         lo, hi = list(index), list(index)
@@ -85,12 +85,12 @@ def _gradient_at(sdf, index):
 
 
 def _crossings(sdf):
-    """表面穿过网格棱的那些点（亚体素位置），以及每个点处的单位法线。"""
+    """The points where the surface crosses grid edges (sub-voxel positions), and the unit normal at each."""
     points, normals = [], []
     for axis in range(3):
         field = np.moveaxis(sdf, axis, 0)
         low, high = field[:-1], field[1:]
-        where = np.nonzero((low < 0) != (high < 0))            # 第 0 维是 axis 方向
+        where = np.nonzero((low < 0) != (high < 0))            # dimension 0 is the axis direction
         a, b = np.abs(low[where]), np.abs(high[where])
         t = (a / (a + b + 1e-12)).astype(np.float32)
         lower = [None] * 3
@@ -110,11 +110,11 @@ def _crossings(sdf):
 
 
 def rebuild(sdf):
-    """重新整理成距离场（VDB 里叫 renormalize）：运算会让它不再是「距离」，梯度不再是 1。
+    """Rebuild as a distance field (renormalize in VDB): operations leave it no longer a distance, with a gradient that is no longer 1.
 
-    表面附近的窄带里：找到表面穿过网格棱的那些点，每个体素到最近那个点处切平面的距离就是它的值。
-    对平面是精确的，也只用到表面的位置，所以已经是距离场的再整理一遍基本不变，输入不必本来就是距离。
-    窄带以外用到对面最近体素的距离顶上，只要求单调，不要求准。
+    In the narrow band near the surface: find the points where the surface crosses grid edges; each voxel's value is its distance to the tangent plane at the nearest such point.
+    This is exact for a plane and uses only the position of the surface, so rebuilding a field that is already a distance changes almost nothing, and the input need not be a distance to begin with.
+    Outside the narrow band the distance to the nearest voxel on the other side stands in; it only has to be monotonic, not accurate.
     """
     checkpoint()
     sdf = np.asarray(sdf, dtype=np.float32)
@@ -127,7 +127,7 @@ def rebuild(sdf):
     centers = np.argwhere(band)
     _, nearest = cKDTree(points).query(centers, workers=-1)
     plane = np.abs(np.einsum("ij,ij->i", centers - points[nearest], normals[nearest]))
-    # 切平面距离在表面拐弯处会偏小，不让它小于到对面体素的距离减去半格太多
+    # tangent-plane distance comes out too small where the surface bends; do not let it fall far below the distance to the opposite voxel minus half a cell
     plane = np.maximum(plane, np.abs(far[tuple(centers.T)]) - 0.5)
     out = far.copy()
     out[tuple(centers.T)] = np.where(inside[tuple(centers.T)], -plane, plane)
@@ -135,11 +135,11 @@ def rebuild(sdf):
 
 
 def _tidy(sdf):
-    """一步一步推表面时用的快速整理：只重算表面两侧 REACH 格以内的距离，不做整盒的距离变换。
+    """Fast rebuild for moving the surface step by step: only distances within REACH cells of the surface are recomputed, with no whole-box distance transform.
 
-    这一圈里的体素取到最近的「表面穿过网格棱的点」处切平面的距离，和 rebuild 一样；更远的只留
-    正负号（固定在 ±REACH）。所以两次整理之间表面不能走出这一圈，全部推完后要用 rebuild 把远处补上。
-    大网格上 rebuild 的两次整盒距离变换是最费时间的部分，推几十步就要做几十次。
+    Voxels in this ring take the distance to the tangent plane at the nearest point where the surface crosses a grid edge, as in rebuild; further ones keep only
+    their sign (fixed at ±REACH). So the surface must not leave the ring between two rebuilds, and after all the steps rebuild has to fill in the far field.
+    On a large grid the two whole-box distance transforms in rebuild are the slowest part, and a few dozen steps would mean a few dozen of them.
     """
     checkpoint()
     sdf = np.asarray(sdf, dtype=np.float32)
@@ -152,7 +152,7 @@ def _tidy(sdf):
     centers = np.argwhere(near)
     distance, nearest = cKDTree(points).query(centers, workers=-1)
     plane = np.abs(np.einsum("ij,ij->i", centers - points[nearest], normals[nearest]))
-    # 切平面距离在表面拐弯处会偏小，不让它比到那个交点的直线距离小太多
+    # tangent-plane distance comes out too small where the surface bends; do not let it fall far below the straight-line distance to that crossing point
     plane = np.minimum(np.maximum(plane, distance - 1.0), REACH).astype(np.float32)
     at = tuple(centers.T)
     out = np.where(inside, -float(REACH), float(REACH)).astype(np.float32)
@@ -161,10 +161,10 @@ def _tidy(sdf):
 
 
 def _window(sdf, origin, size, margin=REACH + 4):
-    """把盒子换成正好围住表面、四周留 margin 格的那一个。返回 (新盒子里的场, 新起点)。
+    """Swap the box for the one that just encloses the surface with margin cells all round. Returns (the field in the new box, the new origin).
 
-    推表面的时候让盒子跟着表面走，每一步只在它周围算，而不是一开始就把「最远能走到的地方」全留出来。
-    盒子外面补出来的地方都算外部：调用之前表面离旧盒子的边还有距离，或者那一面已经是整个网格的边。
+    While the surface is moved the box follows it, so each step computes only around it, instead of reserving from the start everywhere it could ever reach.
+    Whatever is added outside the old box counts as outside: before the call the surface is still clear of the old box's sides, or that side is already the edge of the whole grid.
     """
     lo, hi = _box(sdf < 0, 10 ** 9, margin=0)
     lo = [max(a + o - margin, 0) for a, o in zip(lo, origin)]
@@ -180,7 +180,7 @@ def _window(sdf, origin, size, margin=REACH + 4):
 
 
 def _crowded(sdf, origin, size):
-    """表面是不是快碰到盒子的边了（那一面已经是整个网格的边就不算），或者盒子比需要的大太多。"""
+    """Whether the surface is about to touch a side of the box (a side that is already the edge of the whole grid does not count), or the box is far larger than needed."""
     lo, hi = _box(sdf < 0, 10 ** 9, margin=0)
     for a, b, o, s in zip(lo, hi, origin, sdf.shape):
         before, after = a, s - b
@@ -192,7 +192,7 @@ def _crowded(sdf, origin, size):
 
 
 def _box(mask_any_axes, size, margin):
-    """mask 在三个轴上的范围，向外留 margin，裁到网格以内。"""
+    """The extent of mask on the three axes, with margin added outwards, clipped to the grid."""
     lo, hi = [], []
     for axis in range(3):
         other = tuple(a for a in range(3) if a != axis)
@@ -203,14 +203,14 @@ def _box(mask_any_axes, size, margin):
 
 
 def upsample(coarse, refine, origin, shape):
-    """把量子网格上的场三线性插值到细网格的一个盒子里。
+    """Trilinearly interpolate a field on the quantum grid into a box of the fine grid.
 
-    细网格第 j 格的中心对应量子网格坐标 (j + 0.5) / refine - 0.5。
+    The centre of fine cell j corresponds to quantum-grid coordinate (j + 0.5) / refine - 0.5.
     """
     coarse = np.asarray(coarse, dtype=np.float32)
     if refine == 1:
         return coarse[tuple(slice(o, o + s) for o, s in zip(origin, shape))]
-    # 只放大盒子覆盖到的那部分（外加一圈），不放大整个网格
+    # enlarge only the part the box covers (plus one ring), not the whole grid
     c0 = [max(o // refine - 1, 0) for o in origin]
     c1 = [min(-(-(o + s) // refine) + 1, coarse.shape[a]) for a, (o, s) in enumerate(zip(origin, shape))]
     block = coarse[tuple(slice(a, b) for a, b in zip(c0, c1))]
@@ -220,9 +220,9 @@ def upsample(coarse, refine, origin, shape):
 
 
 def fit(ls, reach):
-    """让盒子正好盖住「表面最多能走到的地方」（离现在的表面 reach 个体素以内）。
+    """Make the box cover exactly where the surface could reach (within reach voxels of the present surface).
 
-    多出来的部分裁掉，省时间；不够的地方补上，免得表面长到盒子边上被切平。不会超出整个细网格。
+    The excess is cropped to save time; where it falls short it is extended, so the surface is not cut flat when it grows to the side of the box. It never exceeds the whole fine grid.
     """
     inside = ls.sdf < 0
     if not inside.any():
@@ -230,36 +230,36 @@ def fit(ls, reach):
     size = ls.n * ls.refine
     margin = int(np.ceil(reach)) + 2
     lo, hi = _box(inside, 10 ** 9, margin=0)
-    lo = [max(a + o - margin, 0) for a, o in zip(lo, ls.origin)]            # 换成细网格里的位置
+    lo = [max(a + o - margin, 0) for a, o in zip(lo, ls.origin)]            # converted to positions in the fine grid
     hi = [min(b + o + margin, size) for b, o in zip(hi, ls.origin)]
     before = [max(o - a, 0) for a, o in zip(lo, ls.origin)]
     after = [max(b - (o + s), 0) for b, o, s in zip(hi, ls.origin, ls.sdf.shape)]
     sdf, origin = ls.sdf, list(ls.origin)
     if any(before) or any(after):
-        sdf = rebuild(np.pad(sdf, list(zip(before, after)), mode="edge"))    # 补出来的地方重新算距离
+        sdf = rebuild(np.pad(sdf, list(zip(before, after)), mode="edge"))    # recompute the distance in what was added
         origin = [o - b for o, b in zip(origin, before)]
     box = tuple(slice(a - o, b - o) for a, b, o in zip(lo, hi, origin))
     return replace(ls, sdf=np.ascontiguousarray(sdf[box]), origin=tuple(lo))
 
 
-# ── 网格 → 水平集（VDB from Polygons） ───────────────────────────────────────
+# ── Mesh → level set (VDB from Polygons) ─────────────────────────────────────
 
 def from_mesh(mesh, transform, n, refine=1, fill="holes"):
-    """在表面附近的窄带里算有符号距离。transform 把模型坐标变到量子网格坐标。
+    """Compute signed distance in the narrow band near the surface. transform takes model coordinates to quantum-grid coordinates.
 
-    做法：在表面上撒足够密的点 → 点落到的体素是「壳」→ 填充得到内外 →
-    窄带里的体素到最近采样点的距离就是无符号距离，符号由内外决定。
-    采样点数只和表面积有关，和三角形的形状无关，所以面数很少的模型也快。
+    Method: scatter points densely enough on the surface → the voxels they fall in are the shell → fill to get inside and outside →
+    a voxel's distance to the nearest sample point in the narrow band is the unsigned distance, and the sign comes from inside/outside.
+    The number of sample points depends only on the surface area, not on the shape of the triangles, so a model with very few faces is fast too.
     """
     size = n * refine
-    scale = float(transform[0, 0]) * refine                 # 细网格体素 / 模型单位
+    scale = float(transform[0, 0]) * refine                 # fine-grid voxels per model unit
     count = int(np.clip(mesh.area * scale * scale * SAMPLES_PER_VOXEL, 50_000, 6_000_000))
     points, face_index = trimesh.sample.sample_surface(mesh, count, seed=0)
     normals = np.asarray(mesh.face_normals)[face_index]
     points = np.asarray(points) @ transform[:3, :3].T + transform[:3, 3]
-    points = (points + 0.5) * refine - 0.5                  # 量子网格坐标 → 细网格下标
+    points = (points + 0.5) * refine - 0.5                  # quantum-grid coordinates → fine-grid indices
 
-    margin = 3 * refine + 4          # 给表面往外长留的余地
+    margin = 3 * refine + 4          # room for the surface to grow outwards
     lo = np.clip(np.floor(points.min(axis=0)).astype(int) - margin, 0, size)
     hi = np.clip(np.ceil(points.max(axis=0)).astype(int) + margin + 1, 0, size)
     shape = tuple(int(v) for v in hi - lo)
@@ -273,9 +273,9 @@ def from_mesh(mesh, transform, n, refine=1, fill="holes"):
     distance, nearest = cKDTree(points).query(centers + lo, workers=-1)
     distance = distance.astype(np.float32)
 
-    # 壳 = 中心离表面不到一格的体素。只用「采样点落到的格子」当壳会漏：表面只擦过一个角的格子
-    # 可能一个点都没落到，填充时外面就从这些小孔灌进去了。表面穿过的格子中心离它最多 0.87 格，
-    # 所以按距离取一定是封闭的。
+    # Shell = voxels whose centre is less than one cell from the surface. Using only the cells a sample point fell in would leak: a cell the surface merely clips at a corner
+    # may get no point at all, and the fill would pour in from outside through such pinholes. The centre of a cell the surface passes through is at most 0.87 cells from it,
+    # so taking the shell by distance is always closed.
     checkpoint()
     shell = np.zeros(shape, dtype=bool)
     shell[tuple(centers.T)] = distance <= 1.0
@@ -289,99 +289,99 @@ def from_mesh(mesh, transform, n, refine=1, fill="holes"):
     sdf = _mask_sdf(inside)
     at = tuple(centers.T)
     if fill == "none":
-        # 只要外壳：把它当成一张有厚度的薄片
+        # shell only: treat it as a sheet with thickness
         sdf[at] = distance - 0.75
         sdf[~band] = np.maximum(sdf[~band], BAND - 0.75)
         return LevelSet(sdf, tuple(int(v) for v in lo), n, refine)
 
-    # 壳上的体素，中心可能在表面的任意一侧：看它在最近那个面的法线的哪一边
+    # a shell voxel's centre can lie on either side of the surface: check which side of the nearest face's normal it is on
     side = np.einsum("ij,ij->i", centers + lo - points[nearest], normals[nearest]) >= 0
     sure_out = ~inside[at]
     if sure_out.any() and side[sure_out].mean() < 0.5:
-        side = ~side                                        # 模型的法线整体朝里
+        side = ~side                                        # the model's normals all point inwards
     agree = side[sure_out].mean() if sure_out.any() else 1.0
     on_shell = shell[at]
     outside = np.where(on_shell, side, sure_out) if agree > 0.8 else sure_out
-    # 封底时垫出来的底面上没有采样点，那里（只在内部）用掩膜距离；别处用采样点的精确距离
+    # the base added by capping has no sample points; there (inside only) the mask distance is used; elsewhere the exact distance to the sample points
     capped = np.minimum(distance, np.abs(sdf[at]) + 0.5)
     sdf[at] = np.where(outside, distance, -capped)
     return LevelSet(sdf, tuple(int(v) for v in lo), n, refine)
 
 
 def coverage(ls):
-    """水平集 → 量子网格上的覆盖率（VDB 里的 SDF → fog）：每个格子有多大比例在物体里面。
+    """Level set → coverage on the quantum grid (SDF → fog in VDB): how much of each cell lies inside the object.
 
-    0/1 体素化会把表面碰到的格子全算成实心，整个模型胖出半格多；覆盖率的 0.5 等值面就是真实表面。
+    0/1 voxelising counts every cell the surface touches as solid, fattening the whole model by more than half a cell; the 0.5 isosurface of the coverage is the true surface.
     """
     size = ls.n * ls.refine
     fine = np.zeros((size,) * 3, dtype=np.float32)
     box = tuple(slice(o, o + s) for o, s in zip(ls.origin, ls.sdf.shape))
-    fine[box] = np.clip(0.5 - ls.sdf, 0.0, 1.0)             # 表面穿过的细格子按距离取 0–1
+    fine[box] = np.clip(0.5 - ls.sdf, 0.0, 1.0)             # fine cells the surface passes through take 0–1 by distance
     k = ls.refine
     return fine.reshape(ls.n, k, ls.n, k, ls.n, k).mean(axis=(1, 3, 5))
 
 
 def fatness(ls, occupancy):
-    """量子网格上的占据比水平集的真实表面平均「胖」出多少（单位：量子网格的格）。
+    """How much fatter on average the occupancy on the quantum grid is than the level set's true surface (in quantum-grid cells).
 
-    体积差除以表面积。覆盖率输入时约为 0，0/1 输入时约 0.6–0.7。
+    Volume difference divided by surface area. About 0 for coverage input, about 0.6–0.7 for 0/1 input.
     """
     volume = float((ls.sdf < 0).sum()) / ls.refine ** 3
     area = float((np.abs(ls.sdf) < 0.5).sum()) / ls.refine ** 2
     return (float(np.asarray(occupancy).sum()) - volume) / max(area, 1.0)
 
 
-# ── 密度 → 水平集（Convert VDB：fog → SDF） ──────────────────────────────────
+# ── Density → level set (Convert VDB: fog → SDF) ─────────────────────────────
 
 def from_density(density, level, refine=1):
-    """量子处理后的密度，在阈值处取等值面，变成水平集。"""
+    """The density after the quantum step, turned into a level set by taking the isosurface at the level."""
     density = np.asarray(density, dtype=np.float32)
     n = density.shape[0]
     solid = density >= level
     if not solid.any():
-        raise ValueError(f"阈值 {level:.2f} 以上没有任何格子")
+        raise ValueError(f"No cells at or above level {level:.2f}. Lower the level.")
     lo, hi = _box(solid, n, margin=2)
     origin = tuple(v * refine for v in lo)
     shape = tuple((b - a) * refine for a, b in zip(lo, hi))
-    field = level - upsample(density, refine, origin, shape)   # 内部为负
+    field = level - upsample(density, refine, origin, shape)   # negative inside
     return LevelSet(rebuild(field), origin, n, refine)
 
 
-# ── 平流（VDB Advect） ────────────────────────────────────────────────────
+# ── Advection (VDB Advect) ────────────────────────────────────────────────
 
 def advect(ls, density, occupancy, amount, field="threshold", level=0.5):
-    """让表面沿着由量子结果导出的场移动。amount 以量子网格的格子为单位。
+    """Move the surface along a field derived from the quantum result. amount is in quantum-grid cells.
 
-    threshold： 法向速度 = 量子结果 - 阈值。表面从两侧被吸向「阈值等值面」，是稳定的
-                （Houdini 的 VDB Morph SDF 就是这样）。量越大越接近直接取阈值的结果，原模型的细节越少。
-    difference：法向速度 = 量子结果 - 原始占据。没有量子效果时速度处处为 0。它不稳定：
-                表面稍微偏外就被继续往外推，偏里就继续往里缩，量大了会碎裂。
-    gradient：  速度 = 量子结果的梯度，一个矢量速度场（VDB Advect 本来的用法）。
-                梯度在表面处指向实心内部，所以效果是整体向内收，密度边缘越陡收得越多。
+    threshold:  normal speed = quantum result - level. The surface is drawn from both sides towards the level's isosurface, which is stable
+                            (this is what Houdini's VDB Morph SDF does). The larger the amount, the closer to simply taking the threshold, and the less of the original model's detail remains.
+    difference: normal speed = quantum result - original occupancy. With no quantum effect the speed is 0 everywhere. It is unstable:
+                            a surface slightly outside keeps being pushed out, one slightly inside keeps shrinking in, and a large amount breaks it apart.
+    gradient:   velocity = gradient of the quantum result, a vector velocity field (what VDB Advect is really for).
+                            At the surface the gradient points into the solid, so the whole form draws inwards, more where the density edge is steeper.
 
-    两个标量场都是在量子网格上算的，而 0/1 的量子输入比真实表面胖半格多。
-    所以先把表面往外挪到和输入对齐的位置再推，推完挪回来，否则推出来的大部分是这个错位。
+    Both scalar fields are computed on the quantum grid, and a 0/1 quantum input is more than half a cell fatter than the true surface.
+    So the surface is first moved out to where it lines up with the input, pushed, and then moved back; otherwise most of what is pushed is that offset.
     """
     if field not in FIELDS:
-        raise ValueError(f"未知的场 {field}")
-    total = float(amount) * ls.refine                        # 细网格体素
+        raise ValueError(f"Unknown field {field}")
+    total = float(amount) * ls.refine                        # fine-grid voxels
     if total <= 0:
         return ls
     size = ls.n * ls.refine
     density = np.asarray(density, dtype=np.float32)
 
     if field == "gradient":
-        # 矢量场：半拉格朗日法，每个体素沿速度往回找它原来的值
+        # vector field: semi-Lagrangian, each voxel looks back along the velocity for its earlier value
         grads = np.gradient(ndimage.gaussian_filter(density, 0.7))
         peak = max(float(np.sqrt(sum(g * g for g in grads)).max()), 1e-9)
         grads = [g / peak for g in grads]
-        steps = max(1, int(np.ceil(total)))                  # 速度最大是 1，每步最多走一个体素
+        steps = max(1, int(np.ceil(total)))                  # the speed is at most 1, so each step moves at most one voxel
         dt = total / steps
         sdf, origin = _window(ls.sdf, ls.origin, size)
         pull = None
         for step in range(steps):
             checkpoint()
-            if pull is None:                                 # 盒子换了：这个盒子里每个体素往回找的位置
+            if pull is None:                                 # the box changed: where each voxel in this box looks back to
                 grid = np.meshgrid(*[np.arange(s, dtype=np.float32) for s in sdf.shape], indexing="ij")
                 pull = [g - upsample(v, ls.refine, origin, sdf.shape) * dt for g, v in zip(grid, grads)]
                 del grid
@@ -392,14 +392,14 @@ def advect(ls, density, occupancy, amount, field="threshold", level=0.5):
                     (sdf, origin), pull = _window(sdf, origin, size), None
         return replace(ls, sdf=rebuild(sdf), origin=origin)
 
-    # 标量速度：水平集方程 ∂φ/∂t + F|∇φ| = 0
+    # scalar speed: the level-set equation ∂φ/∂t + F|∇φ| = 0
     source = density - (np.asarray(occupancy, dtype=np.float32) if field == "difference" else level)
     fastest = float(np.abs(source).max())
     if fastest < 1e-6:
-        return ls                                           # 没有量子效果：原样不动
-    shift = fatness(ls, occupancy) * ls.refine              # 输入比真实表面胖出来的量
+        return ls                                           # no quantum effect: left as it is
+    shift = fatness(ls, occupancy) * ls.refine              # how much fatter the input is than the true surface
     sdf, origin = _window(ls.sdf.astype(np.float32) - shift, ls.origin, size)
-    steps = max(1, int(np.ceil(total * fastest / 0.75)))    # 每步最多移动不到一个体素
+    steps = max(1, int(np.ceil(total * fastest / 0.75)))    # each step moves less than one voxel at most
     dt = total / steps
     speed = anchor = trend = None
     tidied = 0
@@ -408,7 +408,7 @@ def advect(ls, density, occupancy, amount, field="threshold", level=0.5):
         if speed is None:
             speed = upsample(source, ls.refine, origin, sdf.shape)
         sdf = sdf - dt * speed * np.minimum(_slope(sdf), 2.0)
-        if step % 2 == 1 or step == steps - 1:               # 整理距离场最费时间，隔一步做一次
+        if step % 2 == 1 or step == steps - 1:               # rebuilding the distance field is the slowest part, so it is done every other step
             sdf = _tidy(sdf)
             if _crowded(sdf, origin, size):
                 (sdf, origin), speed, anchor, trend = _window(sdf, origin, size), None, None, None
@@ -417,8 +417,8 @@ def advect(ls, density, occupancy, amount, field="threshold", level=0.5):
             else:
                 tidied += 1
                 if tidied == 4:
-                    # 表面到了它要去的等值面就停下，不用把剩下的步数走完。它是越走越慢地靠过去的：
-                    # 每隔几步量一次这段时间走了多远，按变慢的比例估计剩下的路，不到四分之一格就算到了
+                    # Stop once the surface reaches the isosurface it is heading for, without running the remaining steps. It approaches ever more slowly:
+                    # every few steps measure how far it moved in that time and estimate the rest from the rate of slowing; under a quarter of a cell counts as arrived
                     near = np.abs(sdf) < 1.0
                     moved = float(np.percentile(np.abs(sdf - anchor)[near], 99)) if near.any() else 0.0
                     slowing = trend is not None and moved < trend
@@ -429,12 +429,12 @@ def advect(ls, density, occupancy, amount, field="threshold", level=0.5):
     return replace(ls, sdf=rebuild(sdf), origin=origin)
 
 
-# ── 平滑（VDB Smooth SDF）和改形（VDB Reshape SDF） ───────────────────────────
+# ── Smoothing (VDB Smooth SDF) and reshaping (VDB Reshape SDF) ───────────────
 
 def _shift(sdf, distance):
-    """把表面沿法线挪 distance 格（正数向里）。每次最多挪两格再整理，保证它一直在算得准的那一圈里。
+    """Move the surface distance cells along its normal (positive is inwards). At most two cells at a time before a rebuild, so it always stays within the ring that is computed accurately.
 
-    进来的场只要表面两侧 REACH 格以内是准的就行；出去的也是（远处要用 rebuild 补）。
+    The incoming field only needs to be accurate within REACH cells of the surface; so is the outgoing one (the far field needs rebuild).
     """
     steps = int(np.ceil(abs(distance) / (REACH - 2.0)))
     for _ in range(steps):
@@ -443,13 +443,13 @@ def _shift(sdf, distance):
 
 
 def smooth(ls, kind="gaussian", width=1.0):
-    """在体素上平滑表面。width 以细网格体素为单位。
+    """Smooth the surface on voxels. width is in fine-grid voxels.
 
-    gaussian / mean / median 是对距离场直接滤波；curvature 是平均曲率流：
-    小步高斯扩散和重新整理距离场交替进行，尖的地方退得快，平的地方几乎不动。
+    gaussian / mean / median filter the distance field directly; curvature is mean-curvature flow:
+    small steps of Gaussian diffusion alternate with rebuilding the distance field, so sharp places recede fast and flat ones hardly move.
     """
     if kind not in FILTERS:
-        raise ValueError(f"未知的平滑方式 {kind}")
+        raise ValueError(f"Unknown smoothing {kind}")
     if kind == "none" or width <= 0:
         return ls
     sdf = ls.sdf
@@ -468,29 +468,29 @@ def smooth(ls, kind="gaussian", width=1.0):
 
 
 def offset(ls, distance):
-    """正数整体加厚（dilate），负数收缩（erode）。以细网格体素为单位。"""
+    """Positive thickens the whole form (dilate), negative shrinks it (erode). In fine-grid voxels."""
     if distance == 0:
         return ls
     return ls.with_sdf(rebuild(_shift(ls.sdf, -float(distance))))
 
 
 def close(ls, radius):
-    """闭合：先加厚再收缩同样的量。比 radius 窄的缝和小孔会被填上，别处基本不变。"""
+    """Closing: thicken, then shrink by the same amount. Gaps and small holes narrower than radius are filled; the rest hardly changes."""
     return ls if radius <= 0 else offset(offset(ls, radius), -radius)
 
 
 def open_(ls, radius):
-    """开运算：先收缩再加厚。比 radius 细的刺和连丝会被去掉。"""
+    """Opening: shrink, then thicken. Spikes and threads thinner than radius are removed."""
     return ls if radius <= 0 else offset(offset(ls, -radius), radius)
 
 
-# ── 水平集 → 网格（Convert VDB） ────────────────────────────────────────────
+# ── Level set → mesh (Convert VDB) ──────────────────────────────────────────
 
 def to_mesh(ls):
-    """在距离为 0 的地方取表面，顶点换回量子网格坐标。"""
+    """Take the surface where the distance is 0, with vertices converted back to quantum-grid coordinates."""
     sdf = ls.sdf
     if not (sdf.min() < 0 < sdf.max()):
-        raise ValueError("表面消失了：整个形状被收缩没了，或者填满了整个盒子。把推移量或收缩量调小。")
+        raise ValueError("The surface vanished: the shape shrank away or filled the whole box. Reduce the push or shrink amount.")
     padded = np.pad(sdf, 1, mode="constant", constant_values=float(max(sdf.max(), 1.0)))
     verts, faces, _, _ = measure.marching_cubes(padded, level=0.0, gradient_direction="descent")
     verts = (verts - 1 + np.array(ls.origin) + 0.5) / ls.refine - 0.5

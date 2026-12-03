@@ -164,7 +164,7 @@ function RegisterBlk({ sel, setSel }: { sel: number | null; setSel: (k: number |
             <span key={ax} style={{ display: 'contents' }}>
               <span className={'qp-reg__ax' + (live ? '' : ' qp-reg__ax--off')}>{ax}</span>
               {Array.from({ length: b }, (_, k) => {
-                if (!live) return <span key={k} className="qp-cell qp-cell--off" data-tip={`${ax} is not blurred`} data-tip-desc="Turn the axis on under Blur axes">–</span>
+                if (!live) return <span key={k} className="qp-cell qp-cell--off" data-tip={`${ax} is not blurred`} data-tip-desc="Turn this axis on under Blur along">–</span>
                 const t = thetaPi(k, q.strength, q.reach)
                 const shade = 6 + Math.min(1, t) * 76
                 const id = qi++
@@ -306,7 +306,7 @@ function LiveRow() {
   const slice = useStore((s) => s.slice)
   const level = useStore((s) => s.m.level)
   const [ref, w] = useWidth()
-  if (!g) return <Empty>Voxelise a model to see one of its rows blurred here.</Empty>
+  if (!g) return <Empty>Voxelise a model to see one row blurred.</Empty>
   const n = g.n
   const y = Math.floor(n / 2)
   const z = slice.axis === 'z' ? Math.min(n - 1, slice.index) : Math.floor(n / 2)
@@ -392,7 +392,7 @@ function AtlasBlk() {
   const proc = useStore((s) => s.proc)
   const busy = useStore((s) => !!s.busy.proc)
   const setQ = useStore((s) => s.setQ)
-  if (!grid) return <Blk id="q-atlas" label="Atlas"><Empty>Voxelise a model to see how it splits into Atlas jobs.</Empty></Blk>
+  if (!grid) return <Blk id="q-atlas" label="Atlas"><Empty>Voxelise a model to see its Atlas jobs.</Empty></Blk>
   const tl = grid.tiles[q.tiling]
   const perJob = tl.shape.reduce((a, v) => a * v, 1)
   const running = job?.status === 'running'
@@ -512,7 +512,7 @@ function ShotsBlk() {
             onClick={() => setQ({ shots: s })}>{s ? shortN(s) : 'exact'}</Pill>
         ))}
       </div>
-      <p className="qp-note">Measured values carry sampling noise that falls as 1/√shots. Leave shots empty for exact.</p>
+      <p className="qp-note">Sampling noise falls as 1/√shots. Leave shots empty for exact values.</p>
     </Blk>
   )
 }
@@ -524,7 +524,7 @@ function RunsBlk() {
   const proc = useStore((s) => s.proc)
   const [ref, w] = useWidth()
   const restore = (r: RunRec) => useStore.getState().setQ({ mode: r.mode, strength: r.strength, reach: r.reach, style: r.style, axes: r.axes, shots: r.shots, tiling: r.tiling })
-  if (!list.length) return <Blk id="q-runs" label="Runs"><Empty>Each processing run this session lands here, so you can compare and go back to one.</Empty></Blk>
+  if (!list.length) return <Blk id="q-runs" label="Runs"><Empty>Runs from this session appear here to compare.</Empty></Blk>
   const W = Math.min(w, 360), H = Math.min(150, Math.max(110, W * 0.42)), P = 16
   const sx = (v: number) => P + Math.min(1, Math.max(0, v)) * (W - 2 * P)
   const sy = (v: number) => H - P - Math.min(1, Math.max(0, v)) * (H - 2 * P)
@@ -551,7 +551,7 @@ function RunsBlk() {
         )}
       </div>
       <div className="qp-runs" role="list">
-        <div className="qp-run qp-run--head"><span>Run</span><span>Mode</span><span>Str</span><span>Reach</span><span className="qp-wide">Time</span><span className="qp-wide">Max</span></div>
+        <div className="qp-run qp-run--head"><span>Run</span><span>Mode</span><span>Strength</span><span>Reach</span><span className="qp-wide">Time</span><span className="qp-wide">Max</span></div>
         {rows.map((r) => (
           <button type="button" key={r.id} role="listitem" className={'qp-run' + (proc?.proc_id === r.id ? ' qp-run--cur' : '')} onClick={() => restore(r)}
             data-tip={`Restore ${r.run}`} data-tip-desc={`${r.mode} · style ${r.style} · axes ${r.axes.map((a) => 'XYZ'[a]).join('')}${r.shots ? ` · ${fmt.int(r.shots)} shots` : ''}${r.cached ? ' · from cache' : ''}`}>
@@ -574,7 +574,7 @@ function LevelsBlk() {
   const bins = useMemo(() => (p ? histogram(p, 40) : []), [p])
   const [ref, w] = useWidth()
   const [drag, setDrag] = useState(false)
-  if (!p) return <Blk id="q-levels" label="Levels"><Empty>Process the grid to see how its densities fall against the mesh level.</Empty></Blk>
+  if (!p) return <Blk id="q-levels" label="Levels"><Empty>Run Transform to see the densities against the mesh level.</Empty></Blk>
   const n = bins.length, H = 64, bw = w / n
   const total = Math.max(1, bins.reduce((a, b) => a + b, 0))
   const peak = Math.sqrt(Math.max(1, ...bins))

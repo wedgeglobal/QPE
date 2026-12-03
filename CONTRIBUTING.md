@@ -1,6 +1,6 @@
 # Contributing
 
-Quantum Sculptor is developed by Peiyan Zou and Ray Zhang at Wedge. Work goes through branches and
+QPE is developed by Peiyan Zou and Ray Zhang at Wedge. Work goes through branches and
 pull requests; `main` is protected and Wedge (`@wedgeglobal`) reviews and merges every change.
 
 1. **Branch from the latest `main`**, named after you and the work:

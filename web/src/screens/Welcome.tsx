@@ -20,7 +20,7 @@ export function Welcome() {
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="kd" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <header className="kd__head">
-          <span className="kd__label">Quantum Sculptor</span>
+          <span className="kd__label">QPE</span>
           <span id="welcome-title" className="kd__title">Runs in your browser</span>
           <button className="kd__close" onClick={close} aria-label="Close" data-tip="Close" data-tip-key="Esc">×</button>
         </header>

@@ -3,7 +3,7 @@ import { useStore } from '../store'
 import { SHAPES, cyDegree, shapeFile, type ShapeId } from '../primitives'
 
 /** A shape drawn in one line weight, on a 24 grid. */
-function ShapeIcon({ id, size = 24 }: { id: ShapeId; size?: number }) {
+export function ShapeIcon({ id, size = 24 }: { id: ShapeId; size?: number }) {
   const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>

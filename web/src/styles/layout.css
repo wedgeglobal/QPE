@@ -287,3 +287,10 @@ button.sec__head { all: unset; display: flex; align-items: baseline; gap: 10px; 
 /* the workspace bar stays one row: the explanation gives way first */
 .stage__bar { flex-wrap: nowrap; }
 .stage__tools { flex-wrap: nowrap; flex: none; }
+
+/* viewport shading: four modes side by side, their options under the chevron beside them */
+.vp-shade { display: inline-flex; align-items: center; gap: 4px; }
+.vp-shade__modes { flex: none; }
+.vp-shade__m { display: inline-flex; align-items: center; justify-content: center; width: 34px; padding: 0 !important; }
+.vp-shade__m:disabled { opacity: 0.35; cursor: default; }
+.vp-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }

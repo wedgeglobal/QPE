@@ -1,6 +1,6 @@
 # Guide
 
-The full manual for Quantum Sculptor: running it, every step of the pipeline, the Atlas engines it
+The full manual for QPE: running it, every step of the pipeline, the Atlas engines it
 uses, and the notes behind the numbers. For an overview, see the [README](../README.md).
 
 ## The website
@@ -32,7 +32,7 @@ The Python environment and your API key live in your user folder, not in this pr
 are never committed or synced. On a new machine the first run rebuilds the environment and you
 enter the key once.
 
-## Quantum Sculptor interface
+## QPE interface
 
 A redesigned interface built with our design system lives in `web/` (React + three.js, same Flask
 API). `cd web && pnpm install && pnpm dev` runs it and the service together; after `pnpm build` the
@@ -320,7 +320,7 @@ app/qrng.py         random bytes from Atlas's comet-qrng-v1 as the nations' dice
 app/atlas.py        Atlas API client (blur-core-v1, comet-qrng-v1)
 app/server.py       local service (Flask, listens on 127.0.0.1 only)
 app/static/         the original interface (the new one is built into app/static/studio/)
-web/                the Quantum Sculptor interface (React, TypeScript, three.js); see web/README.md
+web/                the QPE interface (React, TypeScript, three.js); see web/README.md
 web/src/engine/     the website's engine: app/ running in the browser (Pyodide)
 relay/              the relay that lets the browser reach Atlas (Cloudflare Workers)
 tests/              unit tests, API tests, and a fake Atlas server

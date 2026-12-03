@@ -1,0 +1,20 @@
+/* Sheet marks: the data readout, the shot pill and the shot frame. Tokens only (light and dark). */
+.qs-sheet { display: flex; flex-direction: column; gap: 20px; width: 304px; color: var(--qs-ink); font-family: var(--cq-code); font-variant-numeric: tabular-nums; }
+.qs-sheet__title { font: 600 14px/18px var(--cq-code); letter-spacing: .32px; }
+.qs-sheet__sec { display: flex; flex-direction: column; gap: 2px; }
+.qs-sheet__h { margin: 0 0 6px; padding-top: 8px; border-top: 1px dotted var(--qs-ink3); font: 600 12px/16px var(--cq-code); letter-spacing: .32px; }
+.qs-sheet__row { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; align-items: baseline; font: 400 12px/16px var(--cq-code); letter-spacing: .32px; }
+.qs-sheet__k { color: var(--qs-ink2); }
+.qs-sheet__v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs-sheet__bar { display: inline-flex; align-items: center; gap: 8px; }
+.qs-sheet__cells { display: inline-flex; gap: 2px; }
+.qs-sheet__cells i { width: 6px; height: 10px; border: 1px solid var(--qs-ink2); box-sizing: border-box; }
+.qs-sheet__cells i.is-on { background: var(--qs-ink); border-color: var(--qs-ink); }
+
+.qs-shot { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border: 1px solid var(--qs-ink); color: var(--qs-ink); font: 400 14px/18px var(--cq-code); letter-spacing: .32px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qs-shot-wrap { position: absolute; pointer-events: none; }
+.qs-shot-frame { position: absolute; inset: 0; box-sizing: border-box; border: 2px solid var(--qs-ink); }
+.qs-shot-wrap__tl { position: absolute; left: 0; bottom: calc(100% + 24px); }
+.qs-shot-wrap__tr { position: absolute; right: 0; bottom: calc(100% + 24px); }
+.qs-shot-wrap__bl { position: absolute; left: 0; top: calc(100% + 24px); }
+.qs-shot-wrap .qs-lab-meta__title { display: none; }

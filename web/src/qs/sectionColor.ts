@@ -4,6 +4,7 @@
 // the blur leaves it, smooth between cells, coloured, with the level's contour (Peiyan's slice, in
 // colour). What the section cuts through is set apart: the voxels, the result, or the mesh (the result
 // filled where it passes the level, as the printed part would be cut).
+import { hasHistory } from '../api'
 import { nationColor, type Theme } from '../view/nations'
 import type { Axis, Grid } from './grid'
 import { useStore } from '../store'
@@ -126,7 +127,7 @@ export function sectionSmooth(g: Grid, axis: Axis, index: number, kind: 'diffusi
 /** The scheme and Evolve frame for a section of the shown result (`processed`) or of the input voxels. */
 export function useSliceScheme(processed: boolean): { scheme: Exclude<SliceColor, 'auto'>; owner: Uint8Array | null } {
   const choice = useStore((s) => s.sliceColor)
-  const owner = useStore((s) => (processed && s.proc?.mode === 'nations' ? s.evolve.owner ?? null : null))
+  const owner = useStore((s) => (processed && hasHistory(s.proc?.mode) ? s.evolve.owner ?? null : null))
   return { scheme: resolveSliceColor(choice, !!owner), owner }
 }
 

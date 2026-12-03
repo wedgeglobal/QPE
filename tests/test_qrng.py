@@ -1,6 +1,6 @@
-"""「演化」从 Atlas 取随机数：一池字节怎么发、怎么读 Atlas 的返回、提交什么参数。
+"""Evolve taking random numbers from Atlas: how a pool of bytes is handed out, how Atlas's response is read, and which parameters are submitted.
 
-运行：  python -m unittest discover -s tests -v
+Run:  python -m unittest discover -s tests -v
 """
 import os
 import sys
@@ -29,7 +29,7 @@ class PoolTest(unittest.TestCase):
         tail = pool.take(10)
         self.assertEqual(tail[:6], bytes([4, 5, 6, 7, 8, 9]))
         self.assertEqual((pool.used, pool.stretched), (14, 4))
-        # 展开出来的部分只由这一池字节决定：分几次拿、拿多少，拿到的都是同一串
+        # the expanded part is decided only by this pool of bytes: however many calls and however much each takes, the same string comes out
         whole = qrng.Pool(bytes(range(10))).take(9000)
         self.assertEqual(whole[:14], bytes([0, 1, 2, 3]) + tail)
         pieces = qrng.Pool(bytes(range(10)))
@@ -50,7 +50,7 @@ class PoolTest(unittest.TestCase):
         self.assertTrue(((spread >= 0.8) & (spread < 1.25)).all())
         self.assertTrue(all(0 <= pool.integers(2 ** 31) < 2 ** 31 for _ in range(50)))
         self.assertEqual(pool.stretched, 0)
-        # 一个选项的概率是 0，就永远选不到它
+        # an option with probability 0 is never chosen
         self.assertNotIn(0, {qrng.Pool(bytes([0, 0]) * 4).choice(3, p=[0.0, 1.0, 1.0])})
 
     def test_the_same_bytes_give_the_same_history_and_other_bytes_another(self):
@@ -62,7 +62,7 @@ class PoolTest(unittest.TestCase):
             np.testing.assert_array_equal(a, b)
         other, _ = nations.run(ball(), k=5, turns=10, reach=3.0, dice=qrng.Pool(os.urandom(4000)))
         self.assertNotEqual(world.history, other.history)
-        # 每回合用掉的字节不超过估的数
+        # no turn uses more bytes than estimated
         pool = qrng.Pool(data)
         nations.run(ball(), k=5, turns=10, reach=3.0, dice=pool)
         self.assertGreater(pool.used, 10 * (5 * 2 + 6))
@@ -76,7 +76,7 @@ class PoolTest(unittest.TestCase):
 
 
 class AtlasAnswerTest(unittest.TestCase):
-    # 真实服务返回的样子（2026-10-05，ibm_boston 上的一次，只留用得到的字段）
+    # what the real service returns (2026-10-05, one run on ibm_boston, keeping only the fields used)
     OUTPUT = {
         "random": {"hex": "9f3a00ff", "bytes": 4, "bits": 32, "requested_bytes": 4, "derived": {}},
         "entropy_report": {"grade": "hardware-accounted", "entropy_accounted": True, "h_bit": 0.658816700758044,
@@ -97,8 +97,8 @@ class AtlasAnswerTest(unittest.TestCase):
             "healthy": True, "device": "qpu", "backend": "ibm_boston", "qpu_seconds": 5.0,
             "bell": {"s": 2.7166, "sigma": 0.014678617509833819, "violates": True}})
         self.assertEqual(sorted(detail), ["bell_witness", "entropy", "entropy_report", "provenance"],
-                         "全部测量结果太大，不留")
-        self.assertEqual(qrng.summarise(4, detail), summary, "留档的说明足够把摘要重算出来")
+                         "the full measurement outcomes are too large to keep")
+        self.assertEqual(qrng.summarise(4, detail), summary, "the saved details are enough to recompute the summary")
 
     def test_the_simulator_is_a_baseline_and_has_no_bell_test(self):
         emu = {**self.OUTPUT,
@@ -116,13 +116,13 @@ class AtlasAnswerTest(unittest.TestCase):
         self.assertEqual(data, b"\x00\xff")
         self.assertEqual((summary["bytes"], summary["accounted"], summary["device"], summary["bell"]),
                          (2, None, None, None))
-        # 引擎的说明里写的是 certificate；真实的响应里没有，万一以后有了也读得出来
+        # the engine's description says certificate; real responses have none, and if one appears later it can still be read
         _, summary, _ = qrng.parse({"result": {"output": {
             "random": {"hex": "00"}, "certificate": {"certified": True, "grade": "hardware", "h_bit": 0.91}}}})
         self.assertEqual((summary["accounted"], summary["grade"], summary["h_bit"]), (True, "hardware", 0.91))
 
     def test_answers_that_cannot_be_used_are_refused(self):
-        for body in ({"result": {"output": {"random": {"hex": ""}}}},        # 能提取的熵是 0
+        for body in ({"result": {"output": {"random": {"hex": ""}}}},        # no extractable entropy
                      {"result": {"output": {"certificate": {}}}},
                      {"result": {"output": {"random": {"hex": "xyz"}}}},
                      {"result": [1, 2, 3]}, {}):
@@ -133,7 +133,7 @@ class AtlasAnswerTest(unittest.TestCase):
         params, mode = qrng.request("emu", qrng.need(60))
         self.assertIsNone(mode)
         self.assertEqual((params["mode"], params["output_bytes"]), ("emu", 128 + 64 * 60))
-        self.assertLessEqual(params["num_qubits"] + (8 if params["bell_witness"] else 0), 20, "模拟器最多 20 个量子比特")
+        self.assertLessEqual(params["num_qubits"] + (8 if params["bell_witness"] else 0), 20, "the emulator allows at most 20 qubits")
         params, mode = qrng.request("qpu", 10 ** 9)
         self.assertEqual(mode, "qpu")
         self.assertNotIn("mode", params)

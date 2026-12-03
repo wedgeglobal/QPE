@@ -1,6 +1,7 @@
 // The status line on the drawer's row: what is running now and how far along (a bar under it: a share
 // when the work reports one, Atlas tiles or Evolve turns; a moving band when it does not), how long it
 // has taken, or what the workspace is waiting for; then the latest line of the runtime log.
+import { hasHistory } from '../api'
 import { useState } from 'react'
 import { useStore } from '../store'
 import { clockOf, usePresent } from '../present'
@@ -12,7 +13,7 @@ type Act = { id: string; t: string; busy: boolean; tone: 'busy' | 'wait' | 'idle
 
 function activity(s: ReturnType<typeof useStore.getState>, p: ReturnType<typeof usePresent.getState>, now: number): Act {
   const { busy, job, q, evolve: ev, auto, stale, model, grid, proc, report } = s
-  const evolve = q.mode === 'nations'
+  const evolve = hasHistory(q.mode)
   if (p.recording) return { id: 'rec', t: 'Recording the view', busy: true, tone: 'busy' }
   if (busy.model) return { id: 'model', t: 'Opening the model', busy: true, tone: 'busy' }
   if (busy.vox) return { id: 'vox', t: `Voxelising ${s.vox.n}³`, busy: true, tone: 'busy' }

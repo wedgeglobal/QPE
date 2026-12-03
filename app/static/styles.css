@@ -1,5 +1,5 @@
-/* 样式遵循 Meridian 设计规范：单色为主，颜色只用来表达状态，TWK Everett + Geist Mono。
-   下面的变量名和数值直接取自 Meridian 的 tokens.json。 */
+/* Styles follow the Meridian design guidelines: mostly monochrome, colour only for state, TWK Everett + Geist Mono.
+   The variable names and values below come straight from Meridian's tokens.json. */
 
 @font-face {
   font-family: "TWK Everett";
@@ -70,7 +70,7 @@
   --radius-lg: 12px;
   --radius-full: 9999px;
 
-  /* Everett 没有中文字形，中文落到系统字体上 */
+  /* Everett has no CJK glyphs; such text falls back to the system font */
   --font-sans: "TWK Everett", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -126,7 +126,7 @@ button, input, select { font: inherit; color: inherit; }
 .muted { color: var(--ink-muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ── 布局 ─────────────────────────────────────────────────────────── */
+/* ── Layout ───────────────────────────────────────────────────────── */
 
 .app {
   display: grid;
@@ -173,7 +173,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 #stage-foot-text { font-size: 13px; line-height: 16px; font-variant-numeric: tabular-nums; }
 
-/* 扫描视图的播放条，浮在预览左下角 */
+/* The scan view's playback bar, floating at the bottom left of the preview */
 .scan-bar {
   position: absolute; z-index: 1; left: var(--space-4); bottom: calc(var(--space-4) + 28px);
   width: min(440px, calc(100% - 2 * var(--space-4)));
@@ -197,8 +197,8 @@ button, input, select { font: inherit; color: inherit; }
   font: 500 16px/24px var(--font-sans); background: var(--surface); opacity: 0.92;
 }
 
-/* 宽屏时 .panels 不参与布局，侧栏和检查栏各占一边；
-   窄一些时两栏并成左边一列一起滚动，预览始终留在视野里。 */
+/* On a wide screen .panels takes no part in the layout, and the sidebar and inspector each take a side;
+   narrower, the two merge into one column on the left that scrolls together, and the preview always stays in view. */
 .panels { display: contents; }
 
 @media (max-width: 1200px) {
@@ -208,7 +208,7 @@ button, input, select { font: inherit; color: inherit; }
   .inspector { padding-top: 0; }
 }
 @media (max-width: 760px) {
-  /* 手机宽度：整页滚动，预览吸在顶上 */
+  /* Phone width: the whole page scrolls and the preview sticks to the top */
   .app { display: flex; flex-direction: column; height: auto; }
   .topbar { flex: none; height: 56px; padding: 0 var(--space-4); }
   .brand-sub { display: none; }
@@ -218,10 +218,10 @@ button, input, select { font: inherit; color: inherit; }
   .panels { order: 3; overflow: visible; border-right: 0; }
 }
 
-/* ── 卡片与文字 ───────────────────────────────────────────────────── */
+/* ── Cards and text ───────────────────────────────────────────────── */
 
 .card {
-  position: relative;        /* 让 .sr-only 留在卡片里，不然它会把整页撑出滚动条 */
+  position: relative;        /* keeps .sr-only inside the card; otherwise it would give the whole page a scrollbar */
   display: flex; flex-direction: column; gap: var(--space-4);
   padding: var(--space-4);
   background: var(--surface);
@@ -290,7 +290,7 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
-/* ── 控件：同一行同一高度（sm 32 / md 40），变体不改变尺寸 ───────────────── */
+/* ── Controls: one height per row (sm 32 / md 40); variants do not change size ── */
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -377,7 +377,7 @@ button, input, select { font: inherit; color: inherit; }
   transform: rotate(-45deg);
 }
 
-/* 滑块：--p 是已填充的比例，由脚本更新 */
+/* Slider: --p is the filled fraction, updated by script */
 .slider {
   appearance: none; width: 100%; height: 20px; margin: 0;
   background: transparent; cursor: pointer; --p: 50%;
@@ -399,13 +399,13 @@ button, input, select { font: inherit; color: inherit; }
 }
 .slider:disabled { cursor: not-allowed; opacity: 0.4; }
 
-/* ── 切片 ─────────────────────────────────────────────────────────── */
+/* ── Slice ────────────────────────────────────────────────────────── */
 
 .slice-frame { border-radius: var(--radius-sm); box-shadow: var(--material-base); overflow: hidden; background: var(--surface); }
 #slice-canvas { display: block; width: 100%; aspect-ratio: 1; }
 .inspector .field-row { align-items: center; justify-content: space-between; }
 
-/* ── Atlas 任务列表：预览下面的一栏，可以收起 ─────────────────────────────── */
+/* ── Atlas job list: a strip under the preview that can be collapsed ─────── */
 
 .jobs {
   grid-area: jobs;
@@ -457,7 +457,7 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 1px 0 var(--border);
 }
 .jobs-head .jobs-n { padding-left: 32px; }
-/* 不透明：旧的行往下滑时盖住正在淡入的新行，字不会叠在一起 */
+/* Opaque: as old rows slide down they cover the new row fading in, so text never overlaps */
 .jobs-item { background: var(--surface); }
 .jobs-item + .jobs-item { border-top: 1px solid var(--border); }
 .jobs-item > .jobs-row { cursor: pointer; transition: background-color 150ms ease; }
@@ -516,7 +516,7 @@ button, input, select { font: inherit; color: inherit; }
   .progress.indeterminate > span { width: 100%; opacity: 0.4; }
 }
 
-/* ── 「演化」的侧栏：国家之间的关系、每回合的事、大事记 ─────────────────────── */
+/* ── The Evolve sidebar: ties between nations, each turn's events, the chronicle ── */
 
 .saga-graph {
   display: block; width: 100%; aspect-ratio: 1;
@@ -546,7 +546,7 @@ button, input, select { font: inherit; color: inherit; }
 .saga-nations .did { color: var(--ink-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .saga-nations .gone { color: var(--ink-disabled); }
 
-/* ── 浮层 ─────────────────────────────────────────────────────────── */
+/* ── Overlays ─────────────────────────────────────────────────────── */
 
 .modal {
   width: min(480px, calc(100vw - 32px)); padding: 0; border: 0;

@@ -5,10 +5,11 @@ import { create } from 'zustand'
 import { IN_BROWSER } from './engine'
 import { keepFile, stlOf } from './stl'
 import {
-  api, ApiError,
+  api, ApiError, hasHistory,
   type AtlasJobRow, type Field, type Fill, type GridInfo, type JobView, type KeyStatus, type MeshData,
   type MeshParams, type MeshReport, type Mode, type ModelInfo, type NationsHistory, type ProcMeta, type Tiling, type UpAxis,
   type Values, type VFilter,
+  type ExportOptions,
 } from './api'
 import type { Axis, Grid } from './qs/grid'
 import type { Camera } from './qs/QCam'
@@ -47,7 +48,9 @@ const Q_WHY: Record<string, (v: never) => string> = {
   spread: (v: number) => `Growth reach ${v}%`, grooves: (v: boolean) => v ? 'Carve border grooves' : 'Flush borders',
   source: (v: string) => v === 'qrng' ? 'Random numbers from Atlas' : 'Random numbers from this machine',
   device: (v: string) => v === 'qpu' ? 'Measured on a real chip' : 'Measured on the simulator',
-  mode: (v: string) => `Switched to ${({ gaussian: 'Gaussian', emulator: 'Emulation', atlas: 'Atlas', nations: 'Evolve' } as Record<string, string>)[v] ?? v}`,
+  mode: (v: string) => `Switched to ${({ gaussian: 'Gaussian', emulator: 'Emulation', atlas: 'Atlas', nations: 'Evolve', subdivide: 'Subdivide' } as Record<string, string>)[v] ?? v}`,
+  subK: (v: number) => `${v} regions`, generations: (v: number) => `${v} generations`, cells: (v: number) => `Cage ${v} cells across`, amount: (v: number) => `Extrusion ${v.toFixed(2)}`,
+  interp: (v: number) => `Interpolation ${v.toFixed(2)}`, decay: (v: number) => `Decay ${v.toFixed(2)}`, entangle: (v: number) => `Entanglement ${v.toFixed(2)}`, blend: (v: number) => `Blend ${v.toFixed(2)}`,
 }
 const M_WHY: Record<string, (v: never) => string> = {
   level: (v: number) => `Level ${v.toFixed(2)}`, method: (v: string) => v === 'advect' ? 'Push the surface' : 'Threshold surface',
@@ -79,7 +82,7 @@ export interface Hud {
   nav: boolean         // navigation buttons under the gizmo
   tools: boolean       // tool shelf
 }
-export const HUD_DEFAULT: Hud = { bounds: true, floor: true, slice: true, probe: true, axes: false, dims: false, camera: true, frame: false, legend: false, caption: false, nav: false, tools: true }
+export const HUD_DEFAULT: Hud = { bounds: true, floor: true, slice: true, probe: true, axes: false, dims: false, camera: true, frame: false, legend: false, caption: false, nav: false, tools: false }
 
 export type Tool = 'navigate' | 'probe' | 'annotate' | 'measure' | 'slice'
 export type Shading = 'wire' | 'solid' | 'value' | 'entangle'
@@ -107,9 +110,18 @@ export interface Evolve {
   loading: boolean
 }
 export const EVOLVE_EMPTY: Evolve = { turn: 0, turns: 0, playing: false, owner: null, frameTurn: -1, n: 0, history: null, k: 0, procId: null, loading: false }
-/** The service evolves nations on grids up to this size (server.NATIONS_MAX_GRID). */
-export const NATIONS_MAX_GRID = 128
+/** Cells in Evolve's world: the box round the solid cells plus room to grow and to flee (server.nations_box). */
+export function evolveCells(grid: Pick<GridInfo, 'n' | 'box'>, spread: number): number {
+  if (!grid.box) return 0
+  const margin = Math.ceil((spread / 100) * grid.n) + Math.floor(grid.n / 8)
+  return grid.box.reduce((cells, [a, b]) => cells * (Math.min(b + margin, grid.n) - Math.max(a - margin, 0)), 1)
+}
+/** Sizes as the panels write them, in mm: whole numbers when large, more digits when small. */
+export const mm = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : String(+v.toPrecision(2)))
 /** Playback speed of the turns. */
+/** Engine names as the log says them. */
+const MODE_NAME: Record<string, string> = { gaussian: 'Gauss', emulator: 'Emulate', atlas: 'Atlas', nations: 'Evolve', subdivide: 'Subdivide' }
+
 export const TURNS_PER_SECOND = 6
 /** How Evolve moves between turns: snap, or morph over a short or long tween. */
 export type Morph = 'off' | 'short' | 'long'
@@ -130,7 +142,7 @@ export interface S {
   tool: Tool
   setTool: (t: Tool) => void
   shading: Shading
-  shade: { tables: string; thickness: number; mix: number; light: 'studio' | 'soft' | 'flat' | 'rim'; backdrop: 'plain' | 'dots' | 'lines' | 'gradient' | 'studio' }
+  shade: { tables: string; thickness: number; mix: number; light: 'studio' | 'soft' | 'flat' | 'rim'; backdrop: 'plain' | 'dots' | 'lines' | 'gradient' | 'studio'; /** meshes shaded face by face instead of smooth */ facets: boolean }
   setShading: (s: Shading, opts?: Partial<S['shade']>) => void
   /** Ghost layers drawn with the main view, and which layers the probe reads. */
   layers: Record<Layer, LayerState>
@@ -144,14 +156,14 @@ export interface S {
   theme: 'light' | 'dark'
   setTheme: (t: 'system' | 'light' | 'dark') => void
   setHud: (p: Partial<Hud>) => void
-  scan: { z: number; playing: boolean }
-  setScan: (p: Partial<S['scan']>) => void
   busy: Busy
   error: string | null
   log: LogLine[]
 
   key: KeyStatus | null
   keyOpen: boolean
+  /** A model load waiting for the answer to "replace the current model?"; null when nothing is asked. */
+  swapAsk: (() => void) | null
   recent: { name: string; mb: number }[]
 
   model: ModelInfo | null
@@ -163,7 +175,9 @@ export interface S {
   gridData: Grid | null
 
   /** Quantum step. k / turns / spread / grooves are Evolve's (spread = growth reach, % of the grid edge). */
-  q: { mode: Mode; sigma: number; strength: number; reach: number; style: string; axes: number[]; shots: number | null; run: string; tiling: Tiling; k: number; turns: number; spread: number; grooves: boolean; source: 'local' | 'qrng'; device: 'emu' | 'qpu' }
+  q: { mode: Mode; sigma: number; strength: number; reach: number; style: string; axes: number[]; shots: number | null; run: string; tiling: Tiling; k: number; turns: number; spread: number; grooves: boolean; source: 'local' | 'qrng'; device: 'emu' | 'qpu'
+    /** Subdivide: regions (one qubit each), generations, cage cells across the model, extrusion, interpolation, decay per generation, entanglement between neighbours, blend between regions. */
+    subK: number; generations: number; cells: number; amount: number; interp: number; decay: number; entangle: number; blend: number }
   proc: ProcMeta | null
   procData: Grid | null
   job: JobView | null
@@ -175,7 +189,10 @@ export interface S {
   m: MeshParams
   report: MeshReport | null
   resultMesh: MeshData | null
-  exported: { file: string; folder: string; report: MeshReport } | null
+  exported: { file: string; files?: string[]; folder: string; report: MeshReport; painted?: string | null } | null
+  /** What Export writes (formats, material colour, settings file). */
+  ex: ExportOptions
+  setEx: (p: Partial<ExportOptions>) => void
 
   // actions
   init: () => Promise<void>
@@ -202,6 +219,9 @@ export interface S {
    *  settings changed since it last ran. */
   auto: boolean
   setAuto: (v: boolean) => void
+  /** Material (Beta): paint the meshes with the asset pack's colours, carried through the transform. */
+  matOn: boolean
+  setMatOn: (v: boolean) => void
   stale: { vox: boolean; proc: boolean; mesh: boolean }
   /** Every step that is missing or out of date, in order (Atlas reads its cache; it submits on its own button). */
   runAll: () => Promise<void>
@@ -222,8 +242,8 @@ export interface S {
   setEvolveSel: (i: number | null) => void
   /** Show turn t (clamped); frames are fetched once and kept in memory. */
   setTurn: (t: number) => Promise<void>
-  /** Play the turns at TURNS_PER_SECOND from here (from 0 when at the end). */
-  play: () => void
+  /** Play the turns at `tps` a second (Animate's turns per second) from here (from 0 when at the end). */
+  play: (tps?: number) => void
   pause: () => void
   /** Evolve's morph between turns (per viewer, remembered). */
   morph: Morph
@@ -302,6 +322,13 @@ export const useStore = create<S>()((set, get) => {
     set({ error: msg })
     get().pushLog(msg, 'error')
   }
+  // Loading another model clears the grid, result and mesh. With work that has not been exported, ask first;
+  // the dialog runs the load on Replace Model. Otherwise load straight away.
+  function guardSwap(go: () => Promise<void | undefined>): Promise<void> {
+    const s = get()
+    if (s.model && (s.proc || s.report) && !s.exported) { set({ swapAsk: () => { go() } }); return Promise.resolve() }
+    return go().then(() => undefined)
+  }
   async function run<T>(k: string, fn: () => Promise<T>): Promise<T | undefined> {
     busy(k, true)
     set({ error: null })
@@ -318,10 +345,13 @@ export const useStore = create<S>()((set, get) => {
     try { sessionStorage.setItem('qs-resume', '1') } catch { /* private mode: always start fresh */ }
     clearEvolve()
     set({ model: info, up: info.up, grid: null, gridData: null, proc: null, procData: null, report: null, resultMesh: null, exported: null })
+    // a model that brings a material is shown with it, and so is every step after
+    if (info.material?.ready && get().shading !== 'wire') set({ shading: 'solid', matOn: true })
     const { mesh } = await api.modelMesh()
     set({ modelMesh: mesh })
     set({ step: 0 })
-    if (chain) get().setFocus('model', `Opened ${info.builtin ? 'the test cup' : info.file}`, true)
+    // the workflow is walked by hand: the open step stays on Model while later steps run behind it
+    if (chain) get().setFocus('model', `Opened ${info.builtin ? 'the test cup' : info.file}`, false)
     get().pushLog(`Model ${info.file} · ${info.faces.toLocaleString()} faces`)
     set({ stale: { vox: false, proc: false, mesh: false } })
     if (chain && get().auto) get().voxelize()
@@ -368,8 +398,8 @@ export const useStore = create<S>()((set, get) => {
     stopPlayer()
     const epoch = ++evolveEpoch
     dropFrames(meta.proc_id)
-    const turns = meta.nations?.turns ?? 0
-    set({ evolve: { ...EVOLVE_EMPTY, turn: turns, turns, k: meta.nations?.k ?? 0, procId: meta.proc_id, loading: true } })
+    const turns = meta.nations?.turns ?? meta.subdiv?.turns ?? 0
+    set({ evolve: { ...EVOLVE_EMPTY, turn: turns, turns, k: meta.nations?.k ?? meta.subdiv?.k ?? 0, procId: meta.proc_id, loading: true } })
     busy('evolve', true)
     try {
       const history = await api.nationsHistory()
@@ -380,7 +410,8 @@ export const useStore = create<S>()((set, get) => {
       if (epoch !== evolveEpoch) return
       set({ evolve: { turn: last, turns: last, playing: false, owner, frameTurn: last, n: Math.round(Math.cbrt(owner.length)), history, k: history.k, procId: meta.proc_id, loading: false } })
       const alive = history.turns[last].size.filter((v) => v > 0).length
-      get().pushLog(`Evolve ${meta.run} · ${history.k} nations · ${last} turns · ${alive} alive at the end`)
+      get().pushLog(meta.mode === 'subdivide' ? `Subdivide ${meta.run} · ${history.k} regions · ${last} generations · ${meta.subdiv?.faces.toLocaleString()} faces`
+        : `Evolve ${meta.run} · ${history.k} nations · ${last} turns · ${alive} alive at the end`)
     } catch (e) {
       if (epoch !== evolveEpoch) return
       set((s) => ({ evolve: { ...s.evolve, loading: false } }))
@@ -405,7 +436,7 @@ export const useStore = create<S>()((set, get) => {
             set({ procData: grid })
             // layer-tiled runs: the scan plane follows the real progress
             if (meta.frontier != null) {
-              set({ scan: { z: meta.frontier, playing: false }, slice: { axis: 'z', index: Math.max(0, meta.frontier - 1) } })
+              set({ slice: { axis: 'z', index: Math.max(0, meta.frontier - 1) } })
               if (get().focus.stage !== 'scan') get().setFocus('scan', `Atlas run ${job.run} · layer by layer`)
             }
           } catch { /* preview not ready */ }
@@ -482,7 +513,12 @@ export const useStore = create<S>()((set, get) => {
     slice: { axis: 'z', index: 16 },
     showSlice: false,
     hud: (() => {
-      try { return { ...HUD_DEFAULT, ...JSON.parse(localStorage.getItem('qs-hud') ?? '{}') } } catch { return HUD_DEFAULT }
+      try {
+        const kept = JSON.parse(localStorage.getItem('qs-hud') ?? '{}')
+        // the tool shelf and navigation start off now; a browser that kept them on from before takes that once
+        if (!localStorage.getItem('qs-hud-2')) { localStorage.setItem('qs-hud-2', '1'); delete kept.tools; delete kept.nav }
+        return { ...HUD_DEFAULT, ...kept }
+      } catch { return HUD_DEFAULT }
     })(),
     setHud: (p) => set((s) => {
       const hud = { ...s.hud, ...p }
@@ -502,7 +538,7 @@ export const useStore = create<S>()((set, get) => {
     setTool: (t) => set({ tool: t }),
     shading: 'value',
     shade: (() => {
-      const d = { tables: 'cubic', thickness: 0.9, mix: 1, light: 'studio' as const, backdrop: 'plain' as const }
+      const d = { tables: 'cubic', thickness: 0.9, mix: 1, light: 'studio' as const, backdrop: 'plain' as const, facets: false }
       try { return { ...d, ...JSON.parse(localStorage.getItem('qs-shade') ?? '{}') } } catch { return d }
     })(),
     setShading: (sh, opts) => set((s) => {
@@ -522,14 +558,13 @@ export const useStore = create<S>()((set, get) => {
       try { localStorage.setItem('qs-compose', JSON.stringify(compose)) } catch { /* per-viewer */ }
       return { compose }
     }),
-    scan: { z: 0, playing: false },
-    setScan: (p) => set((s) => ({ scan: { ...s.scan, ...p } })),
     busy: {},
     error: null,
     log: [],
 
     key: null,
     keyOpen: false,
+    swapAsk: null,
     recent: [],
 
     model: null,
@@ -540,7 +575,7 @@ export const useStore = create<S>()((set, get) => {
     grid: null,
     gridData: null,
 
-    q: { mode: 'emulator', sigma: 1, strength: 0.3, reach: 0, style: 'x', axes: [0, 1, 2], shots: null, run: 'run1', tiling: 'cube', k: 12, turns: 60, spread: 4, grooves: false, source: 'local', device: 'emu' },
+    q: { mode: 'emulator', sigma: 1, strength: 0.3, reach: 0, style: 'x', axes: [0, 1, 2], shots: null, run: 'run1', tiling: 'cube', k: 12, turns: 60, spread: 4, grooves: false, source: 'local', device: 'emu', subK: 6, generations: 4, cells: 6, amount: 0.35, interp: 0.5, decay: 0.7, entangle: 0.5, blend: 0.4 },
     proc: null,
     procData: null,
     job: null,
@@ -548,12 +583,14 @@ export const useStore = create<S>()((set, get) => {
     atlasJobs: [],
 
     m: {
-      method: 'threshold', level: 0.5, keep: 'largest', smooth: 5, height: 90, refine: 1, amount: 2,
+      method: 'threshold', level: 0.5, keep: 'largest', smooth: 8, height: 90, refine: 1, amount: 2,
       field: 'threshold' as Field, vfilter: 'none' as VFilter, vwidth: 1, grow: 0, close: 0,
     },
     report: null,
     resultMesh: null,
     exported: null,
+    ex: { formats: ['stl'], material: true, sidecar: true },
+    setEx: (p) => set((s) => ({ ex: { ...s.ex, ...p } })),
 
     set: (p) => set(p),
     pushLog: (text, level = 'info') => set((s) => ({ log: [...s.log.slice(-799), { t: Date.now(), text, level }] })),
@@ -576,22 +613,26 @@ export const useStore = create<S>()((set, get) => {
           }
           if (st.processed) {
             const evolved = st.processed.mode === 'nations'
+            const subdivided = st.processed.mode === 'subdivide'
             // Evolve keeps its growth reach (%) under `reach`; ours is `spread`, and q.reach stays the blur's
             const raw = st.processed.params as Partial<S['q']> & { axes?: number[] | null }
-            const pp = evolved
+            const sp = raw as Record<string, unknown>
+            const pp = subdivided
+              ? Object.fromEntries(Object.entries({ subK: sp.k, generations: sp.generations, cells: sp.cells, amount: sp.amount, interp: sp.interp, decay: sp.decay, entangle: sp.entangle, blend: sp.blend, source: raw.source ?? 'local', device: raw.device }).filter(([, v]) => v != null))
+              : evolved
               ? Object.fromEntries(Object.entries({ k: raw.k, turns: raw.turns, spread: raw.reach, grooves: raw.grooves, source: raw.source ?? 'local', device: raw.device }).filter(([, v]) => v != null))
               : raw
             set((s) => ({
               proc: st.processed,
-              q: { ...s.q, ...pp, axes: (evolved ? s.q.axes : raw.axes) ?? [0, 1, 2], mode: st.processed!.mode, run: st.processed!.run, tiling: st.processed!.tiles?.mode ?? s.q.tiling },
+              q: { ...s.q, ...pp, axes: (evolved || subdivided ? s.q.axes : raw.axes) ?? [0, 1, 2], mode: st.processed!.mode, run: st.processed!.run, tiling: st.processed!.tiles?.mode ?? s.q.tiling },
             }))
             if (st.processed.qrng && st.processed.job_id) set({ pool: st.processed.job_id })
             await adoptProcessed()
             set({ step: 2 })
-            if (evolved) loadEvolve(st.processed)
+            if (evolved || subdivided) loadEvolve(st.processed)
           }
           // land where the work was: Evolve's history, or the furthest stage the service has
-          get().setFocus(st.processed?.mode === 'nations' ? 'evolve' : st.processed ? 'mesh' : st.grid ? 'voxels' : 'model', 'Picked up where you left off', true)
+          get().setFocus(hasHistory(st.processed?.mode) ? 'evolve' : st.processed ? 'mesh' : st.grid ? 'voxels' : 'model', 'Picked up where you left off', true)
           // run only the steps the service doesn't already have (when steps run by themselves)
           if (!get().auto) { if (st.processed) get().buildMesh() }
           else if (!st.grid) get().voxelize()
@@ -609,7 +650,7 @@ export const useStore = create<S>()((set, get) => {
       if (s >= 2 && !st.grid) return
       if (s >= 3 && !st.proc) return
       set({ step: s })
-      get().setFocus((['model', 'model', 'voxels', st.proc?.mode === 'nations' ? 'evolve' : 'quantum', 'mesh'] as Stage[])[s + 1], 'Opened the step')
+      get().setFocus((['model', 'model', 'voxels', hasHistory(st.proc?.mode) ? 'evolve' : 'quantum', 'mesh'] as Stage[])[s + 1], 'Opened the step')
       if (s === 3 && !st.resultMesh) get().buildMesh()
     },
     setView: (v) => set({ view: v }),     // internal: the view follows the focus (see the subscription below)
@@ -630,6 +671,8 @@ export const useStore = create<S>()((set, get) => {
       set({ sliceColor: c })
     },
     auto: (() => { try { return localStorage.getItem('qs-auto') !== '0' } catch { return true } })(),
+    matOn: true,
+    setMatOn: (v) => set({ matOn: v }),
     setAuto: (v) => {
       try { localStorage.setItem('qs-auto', v ? '1' : '0') } catch { /* per-viewer */ }
       set({ auto: v })
@@ -661,13 +704,13 @@ export const useStore = create<S>()((set, get) => {
       } catch { /* list is optional */ }
     },
     useTestCup: () => run('model', async () => { get().setAuto(true); await adoptModel(await api.testCup()) }),
-    openRecent: (name) => run('model', async () => { get().setAuto(false); await adoptModel(await api.openModel(name, get().up)) }),
-    upload: (f, up, auto = false) => run('model', async () => {
+    openRecent: (name) => guardSwap(() => run('model', async () => { get().setAuto(false); await adoptModel(await api.openModel(name, get().up)) })),
+    upload: (f, up, auto = false) => guardSwap(() => run('model', async () => {
       get().setAuto(auto)
       if (up) set({ up })
       await adoptModel(await api.upload(f, up ?? get().up))
       get().refreshRecent()
-    }),
+    })),
     setUp: (up) => run('model', async () => {
       set({ up })
       get().setFocus('model', `Up axis ${up}`)
@@ -703,10 +746,10 @@ export const useStore = create<S>()((set, get) => {
     setQ: (p) => {
       set((s) => ({ q: { ...s.q, ...p } }))
       const { q, proc } = get()
-      if (get().grid) get().setFocus(q.mode === 'nations' ? 'evolve' : 'quantum', why(Q_WHY, p))
+      if (get().grid) get().setFocus(hasHistory(q.mode) ? 'evolve' : 'quantum', why(Q_WHY, p))
       // Local modes update live as the dials turn; Atlas waits for an explicit submit
       // Evolve computes a whole history: wait a little longer for the slider to settle
-      if (get().grid && get().auto) debounce('proc', q.mode === 'nations' ? 400 : 120, () => get().process(q.mode === 'atlas' ? { cachedOnly: true } : undefined))
+      if (get().grid && get().auto) debounce('proc', hasHistory(q.mode) ? 400 : 120, () => get().process(q.mode === 'atlas' ? { cachedOnly: true } : undefined))
       else if (get().grid) set((s) => ({ stale: { ...s.stale, proc: true } }))
       else if (proc) set({ proc: null })
     },
@@ -715,8 +758,8 @@ export const useStore = create<S>()((set, get) => {
       if (!grid) return
       // Evolve with Atlas's random numbers: only its own Run asks Atlas for a pool of bytes (that is what
       // costs credits). With a pool on this computer, every other run evolves from it and asks nothing.
-      const dice = q.mode === 'nations' && q.source === 'qrng'
-      const mode = dice ? 'nations' : opts?.submit || opts?.cachedOnly ? 'atlas' : q.mode
+      const dice = hasHistory(q.mode) && q.source === 'qrng'
+      const mode = dice ? q.mode : opts?.submit || opts?.cachedOnly ? 'atlas' : q.mode
       if (mode === 'atlas' && !opts?.submit && !opts?.cachedOnly) return
       const pool = dice && !opts?.submit ? get().pool : null
       if (dice && !opts?.submit && !pool) return
@@ -725,7 +768,7 @@ export const useStore = create<S>()((set, get) => {
       let res: Awaited<ReturnType<typeof api.process>>
       if (IN_BROWSER && opts?.submit) get().pushLog('Running on Atlas: the result comes back when every tile is done, usually within a few minutes')
       try {
-        res = await api.process({ ...q, mode, shots: q.shots || null, cached_only: dice ? undefined : opts?.cachedOnly, ...(pool ? { qrng_job: pool } : {}) }, signal)
+        res = await api.process({ ...q, sub_k: q.subK, mode, shots: q.shots || null, cached_only: dice ? undefined : opts?.cachedOnly, ...(pool ? { qrng_job: pool } : {}) }, signal)
       } catch (e) {
         if (pool && e instanceof ApiError && e.status === 404) set({ pool: null })    // those bytes are gone: the next Run on Atlas asks for new ones
         throw e
@@ -751,10 +794,12 @@ export const useStore = create<S>()((set, get) => {
       }
       if (res.status === 'done' && 'meta' in res && res.meta) {
         const mt = res.meta, pp = mt.params as { strength?: number; reach?: number; k?: number; turns?: number }
-        const evolved = mt.mode === 'nations'
+        const evolved = hasHistory(mt.mode)
+        const sub = mt.mode === 'subdivide' ? mt.subdiv : undefined
         set((st) => ({ proc: mt, runs: st.runs.some((r) => r.id === mt.proc_id) ? st.runs : [...st.runs.slice(-39), {
           id: mt.proc_id,
-          label: evolved ? `${mt.run} · evolve · ${pp.k} nations · ${mt.nations?.turns ?? pp.turns} turns`
+          label: sub ? `${mt.run} · subdivide · ${sub.k} regions · ${sub.generations} generations`
+            : evolved ? `${mt.run} · evolve · ${pp.k} nations · ${mt.nations?.turns ?? pp.turns} turns`
             : `${mt.run} · ${mt.mode === 'emulator' ? 'emulation' : mt.mode}${pp.strength != null ? ` · s ${pp.strength}` : ''}`,
           // Evolve's params.reach is its growth reach in %, not the blur's reach
           mode: mt.mode, strength: evolved ? 0 : pp.strength ?? 0, reach: evolved ? 0 : pp.reach ?? 0, t: Date.now(),
@@ -765,9 +810,9 @@ export const useStore = create<S>()((set, get) => {
         await adoptProcessed()
         if (!current('proc', t)) return
         // following a new model: Evolve stops on its history (that is the result to look at); other modes go on to the mesh
-        if (get().focus.follow) get().setFocus(evolved ? 'evolve' : 'quantum', evolved ? `Evolved ${pp.k} nations` : `${mt.mode === 'emulator' ? 'Emulation' : mt.mode} done`, !evolved)
+        if (get().focus.follow) get().setFocus(evolved ? 'evolve' : 'quantum', sub ? `Subdivided ${sub.generations} generations` : evolved ? `Evolved ${pp.k} nations` : `${mt.mode === 'emulator' ? 'Emulation' : mt.mode} done`, !evolved)
         if (get().step < 2) set({ step: 2 })
-        if (res.meta.cached) get().pushLog(`Atlas result for ${res.meta.run} read from cache`)
+        if (res.meta.cached) get().pushLog(`${MODE_NAME[res.meta.mode] ?? res.meta.mode} result for ${res.meta.run} read from cache`)
         set((s) => ({ stale: { ...s.stale, proc: false } }))
         if (get().auto) debounce('mesh', 150, () => get().buildMesh())
         else set((s) => ({ stale: { ...s.stale, mesh: !!s.resultMesh } }))
@@ -795,7 +840,7 @@ export const useStore = create<S>()((set, get) => {
         else fail(e)
       }
     },
-    play: () => {
+    play: (tps = TURNS_PER_SECOND) => {
       const ev = get().evolve
       if (!ev.history || ev.turns < 1) return
       stopPlayer()
@@ -809,7 +854,7 @@ export const useStore = create<S>()((set, get) => {
         if (e.turn >= e.turns) { get().pause(); return }
         get().setTurn(e.turn + 1)
         for (let k = 2; k <= 4 && e.turn + k <= e.turns; k++) frame(e.turn + k).catch(() => { /* reported when shown */ })
-      }, 1000 / TURNS_PER_SECOND)
+      }, 1000 / Math.max(0.5, tps))
     },
     pause: () => {
       stopPlayer()
@@ -860,10 +905,10 @@ export const useStore = create<S>()((set, get) => {
         get().pushLog(`Saved ${file}`)
         return
       }
-      const res = await api.export(get().m)
+      const res = await api.export({ ...get().m, ...get().ex })
       set({ exported: res })
       get().setFocus('mesh', `Exported ${res.file}`)
-      get().pushLog(`Exported ${res.folder}/${res.file}`)
+      get().pushLog(`Exported ${(res.files ?? [res.file]).map((f) => `${res.folder}/${f}`).join(', ')}`)
     }),
 
     saveKey: (k) => run('key', async () => {

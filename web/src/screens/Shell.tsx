@@ -1,6 +1,6 @@
 // Shell parts: the resizers between panels and the drawer under the view (runtime, Evolve log, Atlas
 // jobs). The Research page lives in Research.tsx.
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { useShell, type DrawerTab } from '../shell'
 import { useStore } from '../store'
 import { RuntimePanel, AtlasPanel } from './Terminal'
@@ -27,29 +27,38 @@ export function Resizer({ edge, value, min, max, set }: { edge: 'left' | 'right'
   )
 }
 
-const DRAWER: { id: DrawerTab; t: string; icon: string; render: () => ReactNode }[] = [
-  { id: 'runtime', t: 'Runtime', icon: 'terminal', render: () => <RuntimePanel /> },
-  { id: 'evlog', t: 'Evolve log', icon: 'entangle', render: () => <EvolveLog /> },
-  { id: 'atlas', t: 'Atlas jobs', icon: 'atlas', render: () => <AtlasPanel /> },
+const DRAWER: { id: DrawerTab; t: string; d: string; icon: string; render: () => ReactNode }[] = [
+  { id: 'runtime', t: 'Runtime', d: 'A log of what the app is doing: every step, request and error.', icon: 'terminal', render: () => <RuntimePanel /> },
+  { id: 'evlog', t: 'Evolve log', d: 'What each nation did, turn by turn, in an Evolve run.', icon: 'entangle', render: () => <EvolveLog /> },
+  { id: 'atlas', t: 'Atlas jobs', d: 'Jobs sent to the Atlas quantum service, with their status.', icon: 'atlas', render: () => <AtlasPanel /> },
 ]
 
-/** A side column: a title bar with its controls (swap sides, fold), or a slim strip when folded. */
-export function Column({ side, title, icon, open, width, onWidth, onFold, onSwap, children }: {
+/** A side column: a title bar with its controls (swap sides, fold) over its page and rail. Folded, only
+ *  the rail stays: a rail button opens the column on that group, and the open group's button folds it. */
+export function Column({ side, title, open, width, onWidth, onFold, onSwap, children }: {
   side: 'left' | 'right'; title: string; icon: string; open: boolean; width: number
   onWidth: (v: number) => void; onFold: (open: boolean) => void; onSwap?: () => void; children: ReactNode
 }) {
+  const rail = (e: MouseEvent) => {
+    const b = (e.target as HTMLElement).closest('.lab-rail__b')
+    if (!b || (b as HTMLButtonElement).disabled) return
+    if (!open) onFold(true)
+    else if (b.classList.contains('lab-rail__b--on')) { e.stopPropagation(); onFold(false) }
+  }
   if (!open) {
     return (
-      <aside className={`ux-side ux-side--${side} ux-side--folded`}>
-        <button className="ux-strip" onClick={() => onFold(true)} data-tip={`Show ${title.toLowerCase()}`} data-tip-side={side === 'left' ? 'right' : 'left'}>
-          <Icon name={icon} size={14} />
-          <span className="ux-strip__t">{title}</span>
-        </button>
+      <aside className={`ux-side ux-side--${side} ux-side--rail`} onClickCapture={rail} aria-label={title}>
+        <header className="ux-col__h">
+          <button className="ux-ib" onClick={() => onFold(true)} data-tip={`Show ${title.toLowerCase()}`} data-tip-side={side === 'left' ? 'right' : 'left'} aria-label={`Show ${title}`}>
+            <Icon name={side === 'left' ? 'chevRight' : 'chevLeft'} />
+          </button>
+        </header>
+        <div className="ux-col__b">{children}</div>
       </aside>
     )
   }
   return (
-    <aside className={`ux-side ux-side--${side}`} style={{ width }}>
+    <aside className={`ux-side ux-side--${side}`} style={{ width }} onClickCapture={rail}>
       <header className="ux-col__h">
         <span className="ux-col__t">{title}</span>
         <span className="ux-col__tools">
@@ -64,9 +73,9 @@ export function Column({ side, title, icon, open, width, onWidth, onFold, onSwap
 }
 
 /** The drawer: runtime, Evolve log and Atlas jobs, and on its tab row the workspace's status (what is
- *  loaded, the latest event, Atlas, theme, help). Folds to that row; docks under the view or along the
- *  whole window. */
-export function Drawer({ content = true }: { content?: boolean }) {
+ *  loaded, the latest event, Atlas, theme, help). Folds to that row. It always sits
+ *  under the 3D view, so the side columns run the full height of the window. */
+export function Drawer() {
   const sh = useShell()
   const errors = useStore((s) => s.log.filter((l) => l.level === 'error').length)
   const cur = DRAWER.find((d) => d.id === sh.drawer) ?? DRAWER[0]
@@ -75,13 +84,11 @@ export function Drawer({ content = true }: { content?: boolean }) {
       {sh.drawerOpen && <Resizer edge="top" value={sh.bottom} min={96} max={Math.round(window.innerHeight * 0.6)} set={(v) => sh.setSize({ bottom: v })} />}
       <div className="ux-drawer__tabs" role="tablist">
         {DRAWER.map((d) => (
-          <button key={d.id} role="tab" aria-selected={d.id === cur.id} className={'ux-tab' + (d.id === cur.id ? ' ux-tab--on' : '')} onClick={() => sh.setDrawer(d.id)}>
+          <button key={d.id} role="tab" aria-selected={d.id === cur.id} className={'ux-tab' + (d.id === cur.id ? ' ux-tab--on' : '')} data-tip={d.t} data-tip-desc={d.d} data-tip-side="top" onClick={() => sh.setDrawer(d.id)}>
             <Icon name={d.icon} size={12} />{d.t}{d.id === 'runtime' && errors > 0 && <span className="ux-tab__n">{errors}</span>}
           </button>
         ))}
         <div className="ux-drawer__status"><Status /></div>
-        {content && <button className="ux-ib" onClick={() => sh.setLayout({ dock: sh.dock === 'view' ? 'full' : 'view' })}
-          data-tip={sh.dock === 'view' ? 'Dock along the whole window' : 'Dock under the view'} aria-label="Change where the drawer docks"><Icon name={sh.dock === 'view' ? 'dockFull' : 'dockView'} /></button>}
         <button className="ux-ib" onClick={() => sh.setDrawerOpen(!sh.drawerOpen)} aria-label={sh.drawerOpen ? 'Fold the drawer' : 'Open the drawer'} data-tip={sh.drawerOpen ? 'Fold' : 'Open'}>
           <Icon name={sh.drawerOpen ? 'chevDown' : 'chevUp'} />
         </button>

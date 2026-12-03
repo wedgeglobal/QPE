@@ -1,7 +1,7 @@
-"""Quantum Sculptor 的本地应用：一个只监听 127.0.0.1 的 Flask 服务 + static/ 里的界面。
+"""The local QPE app: a Flask service that listens only on 127.0.0.1, plus the interface in static/.
 
-状态都在内存里（单用户原型）：模型 → 体素网格 → 处理后的网格。
-每一步改动会让它后面的结果失效，*_id 计数器让界面能丢掉过期的响应。
+All state is in memory (a single-user prototype): model → voxel grid → processed grid.
+Each change invalidates the results after it, and the *_id counters let the interface drop stale responses.
 """
 import argparse
 import hashlib
@@ -24,46 +24,51 @@ import numpy as np
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+import assets
 import atlas
 import emulator
 import levelset
+import material
 import nations
 import pipeline
 import qrng
 import shaders
+import subdivide
 import tiling
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
 INPUT, GRIDS, OUTPUT = ROOT / "input", ROOT / "grids", ROOT / "output"
 
-MODEL_TYPES = {".stl", ".obj", ".ply", ".glb", ".off"}
+MODEL_TYPES = {".stl", ".obj", ".ply", ".glb", ".off", ".fbx", ".gltf", ".usdz", ".zip"}
 GRID_SIZES = (16, 32, 64, 128, 256)
-MODES = ("gaussian", "emulator", "atlas", "nations")
-NATIONS_MAX_GRID = 128  # 「演化」每回合都要在整个网格上改领土，再大每一回合就要好几秒
+MODES = ("gaussian", "emulator", "atlas", "nations", "subdivide")
+# Evolve changes territory over its whole world every turn: a box around the model, not the whole grid. The limit is on the cells of
+# that box, so a small model can evolve on a fine grid. 128³ is about 2 million cells; beyond the limit each turn takes too long.
+NATIONS_MAX_CELLS = 6_000_000
 ATLAS_TIMEOUT = 15 * 60
 ATLAS_POLL = 2.0
-ATLAS_PARALLEL = 3      # 同时在 Atlas 上跑的分块数
-# 一个任务最多放 2**DEFAULT_BITS 个数。结果里每个数约 23 字节，2**16 个约 1.5 MB，在 2 MB 上限以内；
-# 2**15（32³）已经在真实服务上成功过。真碰到上限时会自动减半并记下来。
+ATLAS_PARALLEL = 3      # tiles running on Atlas at once
+# One job holds at most 2**DEFAULT_BITS numbers. Each number in a result is about 23 bytes, so 2**16 is about 1.5 MB, within the 2 MB limit;
+# 2**15 (32³) has already succeeded on the real service. On really hitting the limit it is halved automatically and remembered.
 DEFAULT_BITS = 16
 MIN_BITS = 12
-MAX_FINE = 256          # 水平集的细网格最大边长（量子网格 × 细化倍数）
+MAX_FINE = 256          # largest side of the level set's fine grid (quantum grid × refine factor)
 
-# main() 可以改写：key 存放的目录（在 OneDrive 之外）和 Atlas 地址
+# main() may overwrite these: the folder that holds the key (outside OneDrive) and the Atlas address
 def _default_home():
-    """~/.quantum-sculpting。项目以前叫 Quantum cup：旧目录还在而新目录没有时，接着用旧的。"""
+    """~/.quantum-sculpting. The project used to be called Quantum cup: when the old folder exists and the new one does not, the old one stays in use."""
     new, old = Path.home() / ".quantum-sculpting", Path.home() / ".quantum-cup"
     return old if old.exists() and not new.exists() else new
 
 
 HOME = Path(os.environ.get("QUANTUM_SCULPTING_HOME") or _default_home())
-# 每次启动都不一样。模型、网格和结果只在内存里，页面靠它发现服务重启过、要把模型重新送回来
+# Different on every start. Model, grid and results live only in memory; the page uses this to notice a restart and send the model back
 BOOT = uuid.uuid4().hex[:12]
 ATLAS_BASE = os.environ.get("ATLAS_API_BASE") or atlas.DEFAULT_BASE
 
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
-app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
 
@@ -73,30 +78,32 @@ class State:
         self.raw_mesh = self.mesh = None
         self.name, self.file, self.up, self.model_id = None, None, "+z", 0
         self.builtin = False
+        self.material = None        # maps and UV brought by an asset pack (Material Beta), see material.py
+        self.material_cache = {}    # input / processed → (key, colour grid)
         self.grid = self.scale = self.transform = None
         self.grid_params, self.grid_id = None, 0
         self.processed = None
         self.proc_meta, self.proc_id = None, 0
-        self.frames = None          # 「演化」每一回合结束时的领土图，给界面一回合一回合地放
+        self.frames = None          # Evolve's territory map at the end of each turn, for the interface to play turn by turn
         self.tiles_cache = None
         self.levelset_cache = None
         self.advect_cache = None
         self.jobs = {}
-        self.live = {}              # Atlas 任务号 → 自己轮询到的最新状态
-        self.records_cache = {}     # grids/ 里的任务记录，按文件修改时间缓存
+        self.live = {}              # Atlas job id → the latest state from our own polling
+        self.records_cache = {}     # job records in grids/, cached by file modification time
         self.account = None
-        self.ticket = 0             # 每个重的请求领一个号，见 begin()
-        self.latest = {}            # 页面 → 它在每一级最新的号
+        self.ticket = 0             # every heavy request takes a ticket, see begin()
+        self.latest = {}            # page → its latest ticket at each level
 
 
 S = State()
 
 
-# ── 通用 ────────────────────────────────────────────────────────────────
+# ── Common ──────────────────────────────────────────────────────────────
 
 @app.before_request
 def only_local_same_origin():
-    """只接受本机页面发来的请求，避免别的网站借浏览器调用这个服务。"""
+    """Accept only requests from pages on this computer, so other websites cannot call this service through the browser."""
     if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
         abort(403)
     origin = request.headers.get("Origin")
@@ -122,15 +129,15 @@ def atlas_failed(e):
 
 @app.errorhandler(413)
 def too_large(e):
-    return jsonify(error="文件超过 300 MB。先在 Blender 或 MeshLab 里简化模型再上传。"), 413
+    return jsonify(error="The file is over 1 GB. Simplify the model in Blender or MeshLab before uploading."), 413
 
 
 @app.errorhandler(Exception)
 def crashed(e):
-    if isinstance(e, HTTPException):                   # abort() 之类的 HTTP 错误
+    if isinstance(e, HTTPException):                   # HTTP errors such as abort()
         return jsonify(error=e.description), e.code
     traceback.print_exc()
-    return jsonify(error=f"程序出错了：{type(e).__name__}: {e}"), 500
+    return jsonify(error=f"Service error: {type(e).__name__}: {e}"), 500
 
 
 def body():
@@ -146,7 +153,7 @@ def clamp(value, lo, hi, default):
 
 def binary(payload, meta):
     resp = Response(payload, mimetype="application/octet-stream")
-    resp.headers["X-Meta"] = json.dumps(meta)          # ensure_ascii，放进响应头是安全的
+    resp.headers["X-Meta"] = json.dumps(meta)          # ensure_ascii, so it is safe in a response header
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -157,25 +164,25 @@ def mesh_bytes(mesh):
     return struct.pack("<II", len(v), len(f)) + v.tobytes() + f.tobytes()
 
 
-# ── 重的计算：在状态锁外面做，一次只跑一个，被新请求取代的中途停下 ─────────────────
-# S.lock 只在读写状态的一瞬间拿着。体素化、模拟、取面可能要算很久，拿着它算的话，
-# 刷新页面、换模型都会卡在这把锁上，看起来就是整个程序死了。
+# ── Heavy work: done outside the state lock, one at a time, stopped half-way when a newer request supersedes it ──
+# S.lock is held only for the instant of reading or writing state. Voxelising, emulating and surfacing can take long; holding it meanwhile
+# would block a page reload or a change of model on this lock, and the whole app would look dead.
 
 WORK = threading.Lock()
-MESH, PROCESS, VOXEL, MODEL = range(4)      # 越靠后越上游：上游变了，下游正在算的都作废
+MESH, PROCESS, VOXEL, MODEL = range(4)      # later means further upstream: when upstream changes, whatever downstream is computing is void
 
 
 class Superseded(Exception):
-    """这次计算的结果没人要了：同一个页面发来了更新的请求，或者它依据的模型、网格已经换了。"""
+    """Nobody wants the result of this computation any more: the same page sent a newer request, or the model or grid it was based on has changed."""
 
 
 @app.errorhandler(Superseded)
 def superseded(e):
-    return jsonify(error="这次计算被更新的请求取代了。", superseded=True), 409
+    return jsonify(error="Superseded by a newer request.", superseded=True), 409
 
 
 def begin(stage):
-    """登记一次请求，返回检查函数：同一个页面之后又发来同级或上游的请求，它就抛出 Superseded。"""
+    """Register a request and return a check function: it raises Superseded once the same page sends a request at the same level or upstream."""
     with S.lock:
         S.ticket += 1
         ticket = S.ticket
@@ -190,7 +197,7 @@ def begin(stage):
 
 @contextmanager
 def heavy(stage):
-    """排队做一次重的计算。轮到的时候如果已经被取代，直接放弃；算的过程中每一步也会问一次。"""
+    """Queue one heavy computation. If it has been superseded by the time its turn comes it gives up; every step of the computation asks again."""
     check = begin(stage)
     with WORK:
         check()
@@ -201,7 +208,7 @@ def heavy(stage):
             levelset.checkpoint = levelset.keep_going
 
 
-# ── API key（只存在本机用户目录，不进 OneDrive，也不回传给页面） ────────────
+# ── API key (kept only in the user folder on this computer, not in OneDrive, and never sent back to the page) ──
 
 def _config_file():
     return HOME / "config.json"
@@ -237,9 +244,9 @@ def get_key():
 def set_key():
     key = str(body().get("key", "")).strip()
     if not key:
-        raise ValueError("先粘贴 API key。")
+        raise ValueError("Paste an API key first.")
     if any(ch.isspace() for ch in key):
-        raise ValueError("API key 里不应该有空格或换行。")
+        raise ValueError("The API key should not contain spaces or line breaks.")
     HOME.mkdir(parents=True, exist_ok=True)
     _config_file().write_text(json.dumps({"moth_api_key": key}), encoding="utf-8")
     return jsonify(key_status())
@@ -256,11 +263,11 @@ DEFAULT_COMPOSITION = ROOT / "web" / "src" / "hud" / "defaultComposition.json"
 
 @app.post("/api/default-composition")
 def publish_default():
-    """把界面上的布局写进代码，作为大家共用的 Default（web/src/hud/defaultComposition.json），rev 加一。
-    提交并推到 main 以后，别人拉下来、打开界面，就会自动换成这个新的 Default。"""
+    """Write the composition on screen into the code as the Default everyone shares (web/src/hud/defaultComposition.json), raising rev by one.
+    Once it is committed and pushed to main, anyone who pulls and opens the interface gets this new Default automatically."""
     c = body()
     if not isinstance(c.get("compose"), dict) or not isinstance(c.get("pos"), dict):
-        raise ValueError("这不是一个布局（缺少 compose 或 pos）。")
+        raise ValueError("That is not a composition (it has no compose or pos).")
     try:
         rev = int(json.loads(DEFAULT_COMPOSITION.read_text(encoding="utf-8")).get("rev", 0))
     except (OSError, ValueError):
@@ -278,7 +285,7 @@ def test_key():
 
 
 def atlas_bits():
-    """一个 Atlas 任务最多放多少个数（2 的几次方）。按服务地址分别记。"""
+    """How many numbers one Atlas job may hold (as a power of 2). Remembered per service address."""
     try:
         return int(json.loads((HOME / "limits.json").read_text(encoding="utf-8"))[ATLAS_BASE])
     except (OSError, ValueError, KeyError, TypeError):
@@ -295,19 +302,20 @@ def remember_bits(bits):
     (HOME / "limits.json").write_text(json.dumps(data), encoding="utf-8")
 
 
-# ── 第一步：模型 ─────────────────────────────────────────────────────────
+# ── Step 1: model ────────────────────────────────────────────────────────
 
-def set_model(mesh, name, file, up="+z", builtin=False):
-    """file 是模型在 input/ 里的文件名：服务重启后页面凭它把模型重新打开。
+def set_model(mesh, name, file, up="+z", builtin=False, material=None):
+    """file is the model's file name in input/: after a restart the page reopens the model by it.
 
-    builtin 是程序里现造的测试杯子。它和从 test_cup.stl 读回来的差在浮点误差上，体素网格
-    有个别格子不一样，Atlas 的缓存就对不上，所以恢复时要重新造一个，而不是去读文件。
+    builtin is the test cup made in the program. It differs from the one read back from test_cup.stl by floating-point error, a few cells
+    of the voxel grid differ, and the Atlas cache no longer matches, so on restore a new one is made instead of reading the file.
     """
     with S.lock:
         S.raw_mesh, S.name, S.file, S.up, S.builtin = mesh, name, file, up, builtin
+        S.material, S.material_cache = material, {}
         S.mesh = pipeline.orient(mesh, up)
         S.model_id += 1
-        S.grid_id += 1          # 旧网格没了：别的页面还在用它算的结果，算完时会发现已经作废
+        S.grid_id += 1          # the old grid is gone: results other pages are still computing from it will be found void when they finish
         S.grid = S.processed = S.proc_meta = S.frames = None
 
 
@@ -315,7 +323,18 @@ def model_info():
     if S.mesh is None:
         return None
     return {"name": S.name, "file": S.file, "builtin": S.builtin, "up": S.up, "model_id": S.model_id,
-            **pipeline.mesh_stats(S.mesh)}
+            "material": material_info(), **pipeline.mesh_stats(S.mesh)}
+
+
+def material_info():
+    """Which maps were recognised in the asset pack and which are in use. None when there are no maps."""
+    m = S.material
+    if not m or not m["maps"]:
+        return None
+    ready = m["face_uv"] is not None and "base" in m["maps"]
+    return {"ready": ready,
+            "maps": [{"kind": k, "label": assets.MAP_LABELS[k], "used": ready and k in material.USED}
+                     for k in assets.MAP_LABELS if k in m["maps"]]}
 
 
 @app.post("/api/model/test-cup")
@@ -333,31 +352,43 @@ def upload_model():
     begin(MODEL)
     f = request.files.get("file")
     if f is None or not f.filename:
-        raise ValueError("没有收到文件。")
+        raise ValueError("No file was received.")
     ext = Path(f.filename).suffix.lower()
     if ext not in MODEL_TYPES:
-        raise ValueError(f"不支持 {ext or '这种'} 文件。请用 .stl、.obj、.ply、.glb 或 .off。")
+        raise ValueError(f"{ext or 'This file type'} is not supported. Use .fbx, .glb, .gltf, .usdz, .obj, .stl, .ply, .off, or a .zip holding them.")
     stem = re.sub(r"[^\w\-]+", "_", Path(f.filename).stem).strip("_") or "model"
     INPUT.mkdir(exist_ok=True)
     dest = INPUT / f"{stem}{ext}"
     f.save(dest)
-    up = request.form.get("up", "+z")
-    set_model(_load(dest, f.filename), stem, dest.name, up if up in pipeline.UP_AXES else "+z")
+    mesh, mat, up = _load(dest, f.filename, request.form.get("up", "+z"))
+    set_model(mesh, stem, dest.name, up, material=mat)
     return jsonify(model_info())
 
 
-def _load(path, label):
+def _load(path, label, up="+z"):
+    """Read a model. Returns (model, material or None, up axis). Asset packs (zip) are unpacked into input/.packs/.
+
+    When the page has not chosen an orientation (still the default +z), the one the file states is used: FBX, glTF and USD all state it.
+    """
     try:
-        return pipeline.load_mesh(path)
+        mesh, face_uv, maps, hint = assets.open_any(path, INPUT / ".packs")
+        if len(mesh.faces) == 0:
+            raise ValueError("The file has no triangles.")
     except ValueError:
         raise
     except Exception as e:
-        raise ValueError(f"读不了 {label}，文件可能损坏或不是网格模型。（{type(e).__name__}）") from e
+        raise ValueError(f"Cannot read {label}; the file may be damaged or not a mesh ({type(e).__name__}).") from e
+    if up not in pipeline.UP_AXES:
+        up = "+z"
+    if up == "+z" and hint in pipeline.UP_AXES:
+        up = hint
+    mat = {"maps": maps, "face_uv": face_uv} if maps else None
+    return mesh, mat, up
 
 
 @app.get("/api/models")
 def list_models():
-    """input/ 里已有的模型，新的在前。重启之后不用再上传一遍。"""
+    """Models already in input/, newest first. No need to upload again after a restart."""
     files = [f for f in INPUT.glob("*") if f.is_file() and f.suffix.lower() in MODEL_TYPES]
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
     return jsonify([{"name": f.name, "mb": round(f.stat().st_size / 1e6, 1)} for f in files])
@@ -367,11 +398,11 @@ def list_models():
 def open_model():
     begin(MODEL)
     b = body()
-    path = INPUT / Path(str(b.get("name", ""))).name       # 只取文件名，不让路径跑到 input/ 外面
+    path = INPUT / Path(str(b.get("name", ""))).name       # file name only, so no path escapes input/
     if path.suffix.lower() not in MODEL_TYPES or not path.is_file():
-        raise ValueError("input/ 里没有这个模型文件。")
-    up = b.get("up", "+z")
-    set_model(_load(path, path.name), path.stem, path.name, up if up in pipeline.UP_AXES else "+z")
+        raise ValueError("That model is not in input/.")
+    mesh, mat, up = _load(path, path.name, b.get("up", "+z"))
+    set_model(mesh, path.stem, path.name, up, material=mat)
     return jsonify(model_info())
 
 
@@ -381,8 +412,8 @@ def orient_model():
     up = body().get("up", "+z")
     with S.lock:
         if S.raw_mesh is None:
-            raise ValueError("还没有模型。")
-        set_model(S.raw_mesh, S.name, S.file, up, S.builtin)
+            raise ValueError("No model loaded yet.")
+        set_model(S.raw_mesh, S.name, S.file, up, S.builtin, material=S.material)
         return jsonify(model_info())
 
 
@@ -391,10 +422,53 @@ def model_mesh():
     with S.lock:
         if S.mesh is None:
             abort(404)
-        return binary(mesh_bytes(S.mesh), {"model_id": S.model_id})
+        mesh, mat, model_id, cache = S.mesh, S.material, S.model_id, S.material_cache
+    # with ?uv=1 and a material, the vertices are split along the UV seams and each carries its UV, so the page can draw the real map
+    if request.args.get("uv") and mat and mat["face_uv"] is not None and "base" in mat["maps"]:
+        hit = cache.get("textured")
+        if hit is None or hit[0] != model_id:
+            hit = cache["textured"] = (model_id, textured_mesh_bytes(mesh, mat["face_uv"]))
+        return binary(hit[1], {"model_id": model_id, "uv": True})
+    return binary(mesh_bytes(mesh), {"model_id": model_id})
 
 
-# ── 第二步：体素化 ────────────────────────────────────────────────────────
+def textured_mesh_bytes(mesh, face_uv):
+    """The model with one vertex per (vertex, UV) pair: count of vertices, count of faces, positions, UVs, faces."""
+    corner = np.asarray(mesh.faces, dtype=np.int64).reshape(-1)
+    uv = np.ascontiguousarray(np.asarray(face_uv, dtype="<f4").reshape(-1, 2))
+    key = np.empty(len(corner), dtype=[("v", "<i8"), ("uv", "V8")])
+    key["v"] = corner
+    key["uv"] = uv.view("V8").reshape(-1)
+    _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
+    v = np.ascontiguousarray(np.asarray(mesh.vertices)[corner[first]], dtype="<f4")
+    f = np.ascontiguousarray(inverse.reshape(-1, 3), dtype="<u4")
+    return struct.pack("<II", len(v), len(f)) + v.tobytes() + np.ascontiguousarray(uv[first]).tobytes() + f.tobytes()
+
+
+@app.get("/api/material/texture")
+def material_texture():
+    """The base colour map as a JPEG, shrunk to 2048 on its longer side, for drawing the original model."""
+    import io
+    with S.lock:
+        mat, model_id, cache = S.material, S.model_id, S.material_cache
+    if not mat or mat["face_uv"] is None or "base" not in mat["maps"]:
+        abort(404)
+    hit = cache.get("texture")
+    if hit is None or hit[0] != model_id:
+        from PIL import Image          # imported here: Pillow is not needed when there are no maps
+        Image.MAX_IMAGE_PIXELS = None
+        with Image.open(mat["maps"]["base"]) as im:
+            im = im.convert("RGB")
+            im.thumbnail((2048, 2048))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=88)
+        hit = cache["texture"] = (model_id, out.getvalue())
+    resp = Response(hit[1], mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# ── Step 2: voxelise ─────────────────────────────────────────────────────
 
 def grid_info():
     if S.grid is None:
@@ -402,11 +476,11 @@ def grid_info():
     n = S.grid.shape[0]
     return {"grid_id": S.grid_id, "n": n, "solid": int(round(float(S.grid.sum()))), "total": int(S.grid.size),
             "transform": S.transform.tolist(), "voxel_size": pipeline.sig(1.0 / S.scale),
-            "tiles": grid_tiles(), **S.grid_params}
+            "tiles": grid_tiles(), "box": solid_box(S.grid), "nations_max_cells": NATIONS_MAX_CELLS, **S.grid_params}
 
 
 def grid_tiles():
-    """两种分块方式各要几个 Atlas 任务。调用方必须已经持有 S.lock。"""
+    """How many Atlas jobs each of the two tilings needs. The caller must already hold S.lock."""
     key = (S.grid_id, atlas_bits())
     if S.tiles_cache is None or S.tiles_cache[0] != key:
         n = S.grid.shape[0]
@@ -420,20 +494,20 @@ def voxelize():
     b = body()
     n = int(b.get("n", 32))
     if n not in GRID_SIZES:
-        raise ValueError(f"网格尺寸只能是 {GRID_SIZES} 之一。")
+        raise ValueError(f"Grid size must be one of {GRID_SIZES}.")
     pad = int(clamp(b.get("pad", 2), 0, n // 2 - 2, 2))
     fill = {True: "holes", False: "none"}.get(b.get("fill", "holes"), b.get("fill", "holes"))
     if fill not in pipeline.FILL_MODES:
-        raise ValueError(f"填充方式只能是 {pipeline.FILL_MODES} 之一。")
+        raise ValueError(f"Fill must be one of {pipeline.FILL_MODES}.")
     values = "coverage" if b.get("values") == "coverage" else "binary"
     with S.lock:
         if S.mesh is None:
-            raise ValueError("先选择一个模型。")
+            raise ValueError("Choose a model first.")
         mesh, model_id = S.mesh, S.model_id
     with heavy(VOXEL):
         cached = None
         if values == "coverage":
-            # VDB 的做法：网格 → 有符号距离场 → 每个格子的覆盖率。0.5 等值面就是真实表面
+            # the VDB way: mesh → signed distance field → coverage of each cell. The 0.5 isosurface is the true surface
             scale, transform = pipeline.placement(mesh, n=n, pad=pad)
             refine = max(1, min(4, MAX_FINE // n))
             cached = (refine, levelset.from_mesh(mesh, transform, n, refine, fill=fill))
@@ -441,15 +515,15 @@ def voxelize():
         else:
             grid, scale, transform = pipeline.mesh_to_grid(mesh, n=n, pad=pad, fill=fill)
         if grid.sum() == 0:
-            raise ValueError("体素化后没有任何实体格子，模型可能是空的。")
+            raise ValueError("Voxelising produced no solid cells; the model may be empty.")
         with S.lock:
             if S.model_id != model_id:
-                raise Superseded()                   # 算的时候模型换了
+                raise Superseded()                   # the model changed during the computation
             S.grid, S.scale, S.transform = grid, scale, transform
             S.grid_params = {"pad": pad, "fill": fill, "values": values}
             S.grid_id += 1
             S.processed = S.proc_meta = S.frames = None
-            if cached:                                   # 后面「推动表面」用同样的细化倍数时不用再算
+            if cached:                                   # no need to recompute when Push Surface later uses the same refine factor
                 S.levelset_cache = ((S.model_id, S.grid_id, cached[0]), cached[1])
             return jsonify(grid_info())
 
@@ -462,14 +536,65 @@ def get_grid(which):
             abort(404)
         meta = {"n": int(arr.shape[0]), "grid_id": S.grid_id}
         if which == "processed":
-            meta["proc"] = S.proc_meta       # 数据和它的说明一起发，界面上两者不会对不上
+            meta["proc"] = S.proc_meta       # data and its description are sent together, so the two cannot disagree in the interface
         if request.args.get("compact"):
             return binary(*compact(arr, meta))
         return binary(np.ascontiguousarray(arr, dtype="<f4").tobytes(), meta)
 
 
+# ── Material (Beta) ───────────────────────────────────────────────────────
+
+def material_colours(which, check=None, preview_n=None):
+    """Colour grid, (n,n,n,3) sRGB uint8: input is the original model's, processed has changed along with the processed result.
+
+    Baking the maps and blurring the colour are each computed once, and again only when the model, grid or result changes. None when there is no material.
+    Before voxelising (preview_n) a grid is placed temporarily the way the interface places the model, so the model has colour as soon as it opens.
+    """
+    with S.lock:
+        mat, mesh, transform, grid = S.material, S.mesh, S.transform, S.grid
+        ids, meta, cache = (S.model_id, S.grid_id, S.proc_id), S.proc_meta, S.material_cache
+        if not mat or mat["face_uv"] is None or "base" not in mat["maps"]:
+            return None
+        if which == "processed" and S.processed is None:
+            return None
+    if grid is None:
+        if which != "input" or not preview_n:
+            return None
+        n = int(clamp(preview_n, 8, 256, 64))
+        hit = cache.get("preview")
+        if hit is None or hit[0] != (ids[0], n):
+            _, placed = pipeline.placement(mesh, n=n, pad=2)
+            hit = cache["preview"] = ((ids[0], n), material.fill(*material.bake(mesh, mat["face_uv"], mat["maps"], placed, n)))
+        return hit[1]
+    n = grid.shape[0]
+    baked = cache.get("baked")
+    if baked is None or baked[0] != ids[:2]:
+        baked = cache["baked"] = (ids[:2], material.bake(mesh, mat["face_uv"], mat["maps"], transform, n))
+    key = ids if which == "processed" else ids[:2]
+    hit = cache.get(which)
+    if hit is None or hit[0] != key:
+        premult, weight = baked[1]
+        if which == "processed":
+            shape = tuple((meta.get("tiles") or {}).get("shape") or grid.shape)
+            premult, weight = material.carry(premult, weight, meta["mode"], meta["params"], shape, check)
+        hit = cache[which] = (key, material.fill(premult, weight))
+    return hit[1]
+
+
+@app.get("/api/material/<which>")
+def get_material(which):
+    if which not in ("input", "processed"):
+        abort(404)
+    colours = material_colours(which, preview_n=request.args.get("n"))
+    if colours is None:
+        abort(404)
+    with S.lock:
+        meta = {"n": int(colours.shape[0]), "grid_id": S.grid_id, "proc_id": S.proc_id}
+    return binary(np.ascontiguousarray(colours).tobytes(), meta)
+
+
 def compact(arr, meta):
-    """只发有东西的那个盒子，每个数压成一个字节。256³ 整个发是 64 MB，这样通常不到 2 MB。"""
+    """Send only the box that holds something, each number packed into one byte. A whole 256³ is 64 MB; this is usually under 2 MB."""
     active = arr > 0.5 / 255
     box = []
     for axis in range(3):
@@ -480,12 +605,12 @@ def compact(arr, meta):
     return np.ascontiguousarray(data).tobytes(), {**meta, "box": box}
 
 
-# ── 第三步：量子处理 ──────────────────────────────────────────────────────
+# ── Step 3: quantum processing ───────────────────────────────────────────
 
 def read_process_request(b):
     mode = b.get("mode", "emulator")
     if mode not in MODES:
-        raise ValueError(f"未知的模式 {mode}")
+        raise ValueError(f"Unknown mode {mode}")
     run = re.sub(r"[^\w\-]+", "_", str(b.get("run") or "run1")).strip("_")[:40] or "run1"
     tile_mode = b.get("tiling") if b.get("tiling") in tiling.MODES else "cube"
     if mode == "gaussian":
@@ -493,17 +618,29 @@ def read_process_request(b):
     if mode == "nations":
         params = {"k": int(clamp(b.get("k"), 2, nations.MAX_ALIVE, 12)),
                   "turns": int(clamp(b.get("turns"), 1, 300, 60)),
-                  "reach": clamp(b.get("spread"), 0.0, 10.0, 4.0),              # 占网格边长的百分之几
+                  "reach": clamp(b.get("spread"), 0.0, 10.0, 4.0),              # as a percentage of the grid's side
                   "grooves": bool(b.get("grooves"))}
-        if b.get("source") == "qrng":                # 随机数从 Atlas 的量子随机数引擎取，见 qrng.py
+        if b.get("source") == "qrng":                # random numbers come from Atlas's quantum random number engine, see qrng.py
+            params.update(source="qrng", device="qpu" if b.get("device") == "qpu" else "emu")
+        return mode, run, params, tile_mode
+    if mode == "subdivide":
+        params = {"k": int(clamp(b.get("sub_k"), 2, subdivide.MAX_REGIONS, 6)),
+                  "generations": int(clamp(b.get("generations"), 1, subdivide.MAX_GENERATIONS, 4)),
+                  "cells": int(clamp(b.get("cells"), 2, 16, 6)),
+                  "amount": clamp(b.get("amount"), 0.0, 1.0, 0.35),
+                  "interp": clamp(b.get("interp"), 0.0, 1.0, 0.5),
+                  "decay": clamp(b.get("decay"), 0.2, 1.0, 0.7),
+                  "entangle": clamp(b.get("entangle"), 0.0, 1.0, 0.5),
+                  "blend": clamp(b.get("blend"), 0.0, 1.0, 0.4)}
+        if b.get("source") == "qrng":
             params.update(source="qrng", device="qpu" if b.get("device") == "qpu" else "emu")
         return mode, run, params, tile_mode
     style = str(b.get("style") or "x")
     if not re.fullmatch(r"[xy]{1,4}", style):
-        raise ValueError("style 只能由 x、y 组成，最多 4 个字母。")
+        raise ValueError("Style may only contain x and y (up to 4 letters).")
     axes = sorted({int(a) for a in (b.get("axes") if b.get("axes") is not None else [0, 1, 2])})
     if not axes or any(a not in (0, 1, 2) for a in axes):
-        raise ValueError("至少选择一个模糊方向（X、Y 或 Z）。")
+        raise ValueError("Choose at least one blur axis (X, Y or Z).")
     shots = b.get("shots")
     shots = int(clamp(shots, 1, 10_000_000, 0)) if shots not in (None, "", 0) else None
     return mode, run, {
@@ -516,7 +653,7 @@ def read_process_request(b):
 
 
 def apply_processed(raw, meta):
-    """调用方必须已经持有 S.lock。"""
+    """The caller must already hold S.lock."""
     S.processed = pipeline.normalize(raw, float(S.grid.sum()))
     S.frames = None
     S.proc_id += 1
@@ -525,51 +662,119 @@ def apply_processed(raw, meta):
     return S.proc_meta
 
 
+# ── Cache of processed results ─────────────────────────────────────────────
+# The same grid, parameters and experiment name always give the same result (the seed is the experiment name): once computed it is saved in grids/
+# and read back when wanted again. Gauss, Emulate and Evolve are all cached (Atlas has its own cache per tile). Results for the example shapes at default
+# settings ship with the website (web/public/cache/); when not found in the browser, they are fetched from the website by name, once.
+SHIPPED = Path(os.environ.get("QS_SHIPPED_DIR") or ROOT / "web" / "public" / "cache")
+SHIPPED_URL = os.environ.get("QS_SHIPPED_URL")
+
+
+def _result_name(grid, mode, params, run, extra=None):
+    """Cache file name: grid (rounded to thousandths, so floating-point tails on different machines still match), mode, parameters, experiment name."""
+    h = hashlib.sha256()
+    h.update(str(grid.shape).encode())
+    h.update(np.round(np.asarray(grid, dtype=np.float64), 3).astype(np.float32).tobytes())
+    h.update(json.dumps({"mode": mode, "params": params, "run": run, "extra": extra}, sort_keys=True, default=str).encode())
+    return f"result_{h.hexdigest()[:20]}.npz"
+
+
+def _load_result(name):
+    """The cached result (what np.load returns), or None when there is none."""
+    for folder in (GRIDS, SHIPPED):
+        path = folder / name
+        if path.exists():
+            try:
+                return np.load(path, allow_pickle=False)
+            except Exception:  # noqa: BLE001  a broken file counts as none
+                pass
+    if SHIPPED_URL:
+        try:
+            import requests
+            r = requests.get(f"{SHIPPED_URL.rstrip('/')}/{name}", timeout=15)
+            if r.status_code == 200 and r.content[:2] == b"PK":
+                GRIDS.mkdir(exist_ok=True)
+                (GRIDS / name).write_bytes(r.content)
+                return np.load(GRIDS / name, allow_pickle=False)
+        except Exception:  # noqa: BLE001  when it cannot be fetched, compute as usual
+            pass
+    return None
+
+
+def _save_result(name, **arrays):
+    try:
+        GRIDS.mkdir(exist_ok=True)
+        with open(GRIDS / name, "wb") as f:
+            np.savez_compressed(f, **arrays)
+    except OSError:
+        pass
+
+
+def _evolved_from(saved):
+    """Restore an Evolve history from a cache file (same shape as the result of _evolve)."""
+    info = json.loads(str(saved["info"]))
+    frames = saved["frames"]
+    return SimpleNamespace(final=saved["final"], dry=info.get("dry"),
+                           frames={**info["frames"], "data": [np.ascontiguousarray(f) for f in frames]},
+                           nations=info.get("nations"), subdiv=info.get("subdiv"))
+
+
 @app.post("/api/process")
 def process():
     b = body()
     mode, run, params, tile_mode = read_process_request(b)
     with S.lock:
         if S.grid is None:
-            raise ValueError("先完成体素化。")
+            raise ValueError("Voxelise first.")
         grid, grid_id = S.grid, S.grid_id
     meta = {"mode": mode, "run": run, "params": params, "cached": False, "job_id": None, "tiles": None}
 
-    if mode == "nations":
+    if mode in ("nations", "subdivide"):
         if params.get("source") == "qrng":
             return evolve_with_atlas(b, grid, grid_id, run, params, meta)
         return evolve(grid, grid_id, run, params, meta)
 
     if mode != "atlas":
+        name = _result_name(grid, mode, params, run, tiling.tile_shape(grid.shape[0], tile_mode, atlas_bits()) if mode == "emulator" else None)
+        saved = _load_result(name)
+        if saved is not None and "raw" in saved:
+            with S.lock:
+                if S.grid_id != grid_id:
+                    raise Superseded()
+                meta.update(cached=True, seconds=0)
+                if mode == "emulator":
+                    meta["tiles"] = {"mode": tile_mode, **grid_tiles()[tile_mode]}
+                return jsonify(status="done", meta=apply_processed(saved["raw"].astype(np.float64), meta))
         with heavy(PROCESS) as check:
             t0 = time.time()
             if mode == "gaussian":
                 raw = emulator.mock_blur(grid, **params)
             else:
-                # 和 Atlas 用同样的分块，预览才和真正提交的结果对应
+                # the same tiling as Atlas, so the preview corresponds to what a real submission returns
                 shape = tiling.tile_shape(grid.shape[0], tile_mode, atlas_bits())
                 seed = int(hashlib.sha256(run.encode()).hexdigest()[:8], 16)
                 raw = emulator.quantum_blur_tiled(grid, shape, seed=seed, check=check, **params)
             meta["seconds"] = round(time.time() - t0, 3)
+            _save_result(name, raw=np.asarray(raw, dtype=np.float32))
             with S.lock:
                 if S.grid_id != grid_id:
-                    raise Superseded()               # 算的时候网格换了
+                    raise Superseded()               # the grid changed during the computation
                 if mode == "emulator":
                     meta["tiles"] = {"mode": tile_mode, **grid_tiles()[tile_mode]}
                 return jsonify(status="done", meta=apply_processed(raw, meta))
 
     with S.lock:
         if S.grid is None:
-            raise ValueError("先完成体素化。")
+            raise ValueError("Voxelise first.")
         grid, grid_id = S.grid, S.grid_id
         shape = tiling.tile_shape(grid.shape[0], tile_mode, atlas_bits())
         key, _ = load_key()
         if not key:
-            raise ValueError("还没有设置 Atlas API key。点右上角的「设置 API key」。")
+            raise ValueError("No Atlas API key set. Use Set API key under Quantum, or Atlas at the top right.")
         busy = running_job()
-        if busy:      # 两边同时提交会把还没提交的分块各交一遍
-            abort(409, f"「{busy['run']}」还在 Atlas 上运行，等它结束再提交。")
-        # 每一块都已经有缓存：直接拼起来，不用再找 Atlas
+        if busy:      # two submissions at once would each submit the tiles not yet submitted
+            abort(409, f"{busy['run']} is still running on Atlas. Wait for it to finish before submitting.")
+        # every tile is already cached: stitch them together without asking Atlas
         every = list(tiling.split(grid, shape))
         todo = [t for t in every if t.data.any()]
         found = [_load_cached(_tile_stem(t, params, run)) for t in todo]
@@ -583,7 +788,7 @@ def process():
                         tiles={"mode": tile_mode, "shape": list(shape), "jobs": len(todo),
                                "cached": len(todo)})
             return jsonify(status="done", meta=apply_processed(raw, meta))
-        if b.get("cached_only"):      # 只想知道有没有现成的结果（服务重启后恢复用），没有也不提交
+        if b.get("cached_only"):      # only asking whether a result already exists (for restoring after a restart); nothing is submitted when there is none
             return jsonify(status="missing")
 
         job = new_job(run, params, tile_mode, tiles_total=len(todo), tile_shape=list(shape),
@@ -595,7 +800,7 @@ def process():
 
 
 def new_job(run, params, tile_mode, **more):
-    """一次向 Atlas 的提交在本应用里的记录。kind："blur" 是把网格交给 blur-core，"qrng" 是给「演化」取随机数。"""
+    """This app's record of one submission to Atlas. kind: "blur" hands the grid to blur-core, "qrng" fetches random numbers for Evolve."""
     return {"id": uuid.uuid4().hex[:12], "kind": "blur", "status": "running", "atlas_status": "submitting",
             "started": time.time(), "finished": None, "error": None, "meta": None,
             "stale": False, "note": None, "tiles_total": 1, "tiles_done": 0,
@@ -605,28 +810,87 @@ def new_job(run, params, tile_mode, **more):
 
 
 def _check_nations(grid, params):
-    """这个网格能不能演化。向 Atlas 取随机数之前先查，免得白花一次额度。"""
-    if grid.shape[0] > NATIONS_MAX_GRID:
-        raise ValueError(f"「演化」最大支持 {NATIONS_MAX_GRID}³ 的网格，先把网格尺寸调小。")
+    """Whether this grid can evolve. Checked before asking Atlas for random numbers, so no credits are wasted."""
     solid = int((grid >= 0.5).sum())
     if solid == 0:
-        raise ValueError("体素网格里没有实体格子。")
+        raise ValueError("The voxel grid has no solid cells.")
+    if "generations" in params:
+        return
+    cells = int(np.prod([b - a for a, b in nations_box(grid >= 0.5, params["reach"])]))
+    if cells > NATIONS_MAX_CELLS:
+        raise ValueError(f"Evolve is too heavy here: its world is {cells / 1e6:.1f} million cells and the limit is "
+                         f"{NATIONS_MAX_CELLS / 1e6:.0f} million. Choose a smaller grid size or a lower spread.")
     if solid < params["k"]:
-        raise ValueError("实体体素比国家数还少。")
+        raise ValueError("There are fewer solid voxels than nations. Use fewer nations or a larger grid.")
 
 
-def _evolve(grid, params, check, seed=0, dice=None):
-    """算一整段历史（见 nations.py）。dice 是随机数的来源（qrng.Pool），不给就用种子。
-    结果是最后的形状，不做归一化：这里体素只有「有」和「没有」，而且总量本来就会变（长出来的、打没了的）。"""
+def _subdivide(grid, params, check, seed=0, dice=None):
+    """Quantum subdivision (see subdivide.py). The result has the shape of _evolve's: the final voxels, the region map of each generation, and the record."""
     n = grid.shape[0]
+    result = subdivide.run(grid, k=params["k"], generations=params["generations"], cells=params["cells"],
+                           amount=params["amount"], interp=params["interp"], decay=params["decay"],
+                           entangle=params["entangle"], blend=params["blend"], seed=seed, dice=dice, check=check)
+    result = subdivide.fit(result, n)
+    dry = 0 if dice is not None and dice.stretched else None
+    final = subdivide.to_grid(result.verts, result.faces, n, fine=2 if n <= 128 else 1)
+    data = []
+    for verts, faces, owner in result.stages:
+        check()
+        data.append(np.ascontiguousarray(subdivide.owners(verts, faces, owner, n)))
+    data[-1] = np.where(final >= 0.5, np.maximum(data[-1], 1), 0).astype(np.uint8)       # the last map matches the shape of the result
     whole = grid >= 0.5
-    # 世界只取模型周围的一个盒子：留出能长出去、能逃出去的余地。盒子的边就是世界的尽头
-    reach = params["reach"] / 100.0 * n
-    margin = int(np.ceil(reach)) + n // 8
+    after = final >= 0.5
+    for record, frame in zip(result.history, data):
+        record["size"] = np.bincount(frame.ravel(), minlength=result.k + 1)[1:result.k + 1].tolist()
+    return SimpleNamespace(
+        final=final, dry=dry, nations=None,
+        frames={"n": n, "k": result.k, "box": [(0, n)] * 3, "history": result.history, "total": result.k,
+                "parent": [None] * result.k, "shape": [n, n, n], "data": data},
+        subdiv={"k": result.k, "generations": len(result.stages) - 1, "turns": len(result.stages) - 1,
+                "cage_faces": int(len(result.stages[0][1])), "faces": int(len(result.faces)),
+                "grown": int((after & ~whole).sum()), "carved": int((whole & ~after).sum()),
+                "start": int(whole.sum()), "end": int(after.sum())})
+
+
+def _history_of(mode):
+    return _subdivide if mode == "subdivide" else _evolve
+
+
+def nations_margin(n, reach_pct):
+    """Room left around the model in Evolve's world, in cells: the reach of growth plus an eighth of the grid to flee into."""
+    return int(np.ceil(reach_pct / 100.0 * n)) + n // 8
+
+
+def nations_box(whole, reach_pct):
+    """Evolve's world: a box around the solid cells with room to grow and to flee. The sides of the box are the end of the world."""
+    n = whole.shape[0]
+    margin = nations_margin(n, reach_pct)
     box = []
     for axis in range(3):
         hit = np.flatnonzero(whole.any(axis=tuple(a for a in range(3) if a != axis)))
         box.append((max(int(hit[0]) - margin, 0), min(int(hit[-1]) + margin + 1, n)))
+    return box
+
+
+def solid_box(grid):
+    """The box that holds every solid cell, [[x0, x1], [y0, y1], [z0, z1]]; None when nothing is solid."""
+    whole = grid >= 0.5
+    if not whole.any():
+        return None
+    box = []
+    for axis in range(3):
+        hit = np.flatnonzero(whole.any(axis=tuple(a for a in range(3) if a != axis)))
+        box.append([int(hit[0]), int(hit[-1]) + 1])
+    return box
+
+
+def _evolve(grid, params, check, seed=0, dice=None):
+    """Compute a whole history (see nations.py). dice is the source of random numbers (qrng.Pool); the seed is used when none is given.
+    The result is the final form, not normalised: here a voxel is only there or not, and the total changes anyway (what grew, what was wiped out)."""
+    n = grid.shape[0]
+    whole = grid >= 0.5
+    reach = params["reach"] / 100.0 * n
+    box = nations_box(whole, params["reach"])
     crop = tuple(slice(a, b) for a, b in box)
     solid = whole[crop]
     world = nations.found(solid, params["k"], seed, dice=dice)
@@ -643,9 +907,9 @@ def _evolve(grid, params, check, seed=0, dice=None):
         nations.step(world, seed=seed, reach=reach, dice=dice)
         frames.append(world.owner.copy())
         if dice is not None and dry is None and dice.stretched:
-            dry = world.turn                         # 那一池随机字节是在这一回合里用完的
+            dry = world.turn                         # the pool of random bytes ran out during this turn
         if not (world.owner >= 0).any():
-            break                                    # 全都灭亡了，历史到此为止
+            break                                    # every nation has died out; the history ends here
     if params["grooves"]:
         frames[-1] = nations.grooves(frames[-1])
     final = np.zeros(grid.shape, dtype=bool)
@@ -666,22 +930,34 @@ def _evolve(grid, params, check, seed=0, dice=None):
 
 
 def apply_evolved(result, meta):
-    """调用方必须已经持有 S.lock。"""
+    """The caller must already hold S.lock."""
     S.processed = result.final
     S.proc_id += 1
     S.frames = {"proc_id": S.proc_id, **result.frames}
-    S.proc_meta = {**meta, "proc_id": S.proc_id, "grid_id": S.grid_id, "min": 0.0, "max": 1.0,
-                   "nations": result.nations}
+    S.proc_meta = {**meta, "proc_id": S.proc_id, "grid_id": S.grid_id, "min": 0.0, "max": 1.0}
+    if result.nations is not None:
+        S.proc_meta["nations"] = result.nations
+    if getattr(result, "subdiv", None) is not None:
+        S.proc_meta["subdiv"] = result.subdiv
     return S.proc_meta
 
 
 def evolve(grid, grid_id, run, params, meta):
-    """「演化」：把体素分成几个国家，一回合一回合地改领土。随机数用本机的，种子就是实验名。"""
+    """Evolve: divide the voxels into nations and change territory turn by turn. Random numbers are local, and the seed is the experiment name."""
     _check_nations(grid, params)
+    name = _result_name(grid, meta["mode"], params, run)
+    saved = _load_result(name)
+    if saved is not None and "frames" in saved:
+        with S.lock:
+            if S.grid_id != grid_id:
+                raise Superseded()
+            return jsonify(status="done", meta=apply_evolved(_evolved_from(saved), {**meta, "cached": True, "seconds": 0}))
     with heavy(PROCESS) as check:
         t0 = time.time()
         seed = int(hashlib.sha256(run.encode()).hexdigest()[:8], 16)
-        result = _evolve(grid, params, check, seed=seed)
+        result = _history_of(meta["mode"])(grid, params, check, seed=seed)
+        info = {"dry": result.dry, "nations": result.nations, "subdiv": getattr(result, "subdiv", None), "frames": {k: v for k, v in result.frames.items() if k != "data"}}
+        _save_result(name, final=result.final, frames=np.stack(result.frames["data"]), info=np.array(json.dumps(info, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))))
         with S.lock:
             if S.grid_id != grid_id:
                 raise Superseded()
@@ -689,10 +965,10 @@ def evolve(grid, grid_id, run, params, meta):
                 result, {**meta, "seconds": round(time.time() - t0, 2)}))
 
 
-# ── 「演化」的随机数从 Atlas 取 ──────────────────────────────────────────────
-# 点「开始运行」时提交一个 comet-qrng-v1 任务，取回一池随机字节，整段历史的随机都从里面拿。
-# 任务号和取回的字节都存在 grids/ 里：中途断了，下次接着等同一个任务；取回之后调参数、换网格、
-# 服务重启，都是用这一池重算，不再提交。只有再点一次「开始运行」才会再花一次额度。
+# ── Evolve's random numbers from Atlas ───────────────────────────────────────
+# Run on Atlas submits one comet-qrng-v1 job and fetches a pool of random bytes; all the randomness of the history is drawn from it.
+# The job id and the fetched bytes are both saved in grids/: if interrupted, the next run keeps waiting for the same job; once fetched, changing settings or the grid,
+# or restarting the service, all recompute from this pool without submitting. Only another Run on Atlas spends credits again.
 
 def _qrng_stem(job_id):
     return GRIDS / f"atlas_qrng_{re.sub(r'[^0-9A-Za-z_-]+', '_', str(job_id))[:80]}"
@@ -704,7 +980,7 @@ def _save_qrng(record):
 
 
 def _pending_qrng(device):
-    """提交了但没等到结果的任务（服务重启过，或者等超时了）。接着等它，不再花一次额度。"""
+    """A job that was submitted but whose result never arrived (the service restarted, or the wait timed out). Keep waiting for it instead of spending credits again."""
     waiting = [r for r in local_records().values()
                if r.get("engine") == qrng.ENGINE and not r.get("finished") and not r.get("failed")
                and r.get("base") == ATLAS_BASE and r.get("device") == device]
@@ -712,7 +988,7 @@ def _pending_qrng(device):
 
 
 def _qrng_meta(record, pool, result, reused):
-    # 摘要每次从留档的说明里现算：早先存下的摘要是照引擎说明读的，和真实的返回对不上
+    # the summary is recomputed each time from the saved details: summaries saved earlier were read after the engine's description, which does not match real responses
     detail = record.get("detail")
     summary = qrng.summarise(len(pool.data), detail) if isinstance(detail, dict) else record.get("summary") or {}
     return {**summary, "engine": qrng.ENGINE,
@@ -724,15 +1000,15 @@ def evolve_with_atlas(b, grid, grid_id, run, params, meta):
     _check_nations(grid, params)
     again = str(b.get("qrng_job") or "")
     if again:
-        # 这一池字节已经在本机：用它重算，不找 Atlas
+        # this pool of bytes is already on this computer: recompute from it without asking Atlas
         record = _read_record(_qrng_stem(again))
         if not record.get("finished") or not record.get("hex"):
-            abort(404, "这一池随机字节在本机找不到了。点「开始运行」向 Atlas 取一池新的。")
+            abort(404, "Those random bytes are no longer on this computer. Run on Atlas to ask for new ones.")
         params = {**params, "device": record.get("device") or params["device"]}
         with heavy(PROCESS) as check:
             t0 = time.time()
             pool = qrng.Pool(bytes.fromhex(record["hex"]))
-            result = _evolve(grid, params, check, dice=pool)
+            result = _history_of(meta["mode"])(grid, params, check, dice=pool)
             with S.lock:
                 if S.grid_id != grid_id:
                     raise Superseded()
@@ -743,11 +1019,11 @@ def evolve_with_atlas(b, grid, grid_id, run, params, meta):
         return jsonify(status="missing")
     key, _ = load_key()
     if not key:
-        raise ValueError("还没有设置 Atlas API key。点右上角的「设置 API key」。")
+        raise ValueError("No Atlas API key set. Use Set API key under Quantum, or Atlas at the top right.")
     with S.lock:
         busy = running_job()
         if busy:
-            abort(409, f"「{busy['run']}」还在 Atlas 上运行，等它结束再开始。")
+            abort(409, f"{busy['run']} is still running on Atlas. Wait for it to finish before starting.")
         job = new_job(run, params, None, kind="qrng")
         S.jobs[job["id"]] = job
     threading.Thread(target=_run_qrng_job, daemon=True, args=(job, grid, grid_id, params, meta, key)).start()
@@ -760,9 +1036,9 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
         record = _pending_qrng(params["device"])
         resumed = record is not None
         if resumed:
-            job["note"] = "接着等上次没等完的那个任务，没有重新提交"
+            job["note"] = "Picked up the job that was still waiting from last time; nothing new was submitted."
         else:
-            request_params, mode = qrng.request(params["device"], qrng.need(params["turns"]))
+            request_params, mode = qrng.request(params["device"], qrng.need(params.get("turns", 60)))
             accepted = client.submit(request_params, engine=qrng.ENGINE, mode=mode)
             record = {"engine": qrng.ENGINE, "job_id": accepted["job_id"],
                       "submitted_at": accepted.get("submitted_at"), "run": meta["run"],
@@ -772,7 +1048,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
         job_id = record["job_id"]
 
         def give_up():
-            _save_qrng({**record, "failed": True})        # 留作记录，下次不再接着等它
+            _save_qrng({**record, "failed": True})        # kept as a record; it will not be waited for again
 
         started = time.time()
         while True:
@@ -781,7 +1057,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
             except atlas.AtlasError as e:
                 if resumed and e.status == 404:
                     give_up()
-                    raise atlas.AtlasError(f"之前保存的任务已经查不到了，再点一次「开始运行」会重新提交。（{e}）") from e
+                    raise atlas.AtlasError(f"The saved job can no longer be found; run on Atlas again to resubmit ({e}).") from e
                 raise
             resumed = False
             state = str(status.get("status", "")).lower()
@@ -793,10 +1069,10 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
                 give_up()
                 err = status.get("error")
                 detail = err.get("message") if isinstance(err, dict) else err
-                raise atlas.AtlasError(f"Atlas 任务 {state}：{detail or '没有给出原因'}")
+                raise atlas.AtlasError(f"Atlas job {state}: {detail or 'no reason given'}")
             if time.time() - started > ATLAS_TIMEOUT:
                 raise atlas.AtlasError(
-                    f"等了 {ATLAS_TIMEOUT // 60} 分钟任务还是 {state}。任务号已保存，再点一次「开始运行」会接着等，不会重新提交。")
+                    f"Still {state} after {ATLAS_TIMEOUT // 60} minutes. The job id is saved; run on Atlas again to keep waiting without resubmitting.")
             time.sleep(ATLAS_POLL)
 
         try:
@@ -804,7 +1080,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
         except atlas.AtlasError as e:
             if e.status == 404:
                 give_up()
-            raise                                         # 只是连不上的话，任务还留着，下次接着取
+            raise                                         # if it is only unreachable the job is kept, and the next run fetches it
         try:
             data, summary, detail = qrng.parse(answer)
         except atlas.AtlasError:
@@ -823,7 +1099,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
         with WORK:
             check()
             pool = qrng.Pool(data)
-            result = _evolve(grid, params, check, dice=pool)
+            result = _history_of(meta["mode"])(grid, params, check, dice=pool)
         with S.lock:
             check()
             job["meta"] = apply_evolved(result, {
@@ -831,7 +1107,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
                 "qrng": _qrng_meta(record, pool, result, False)})
         job["status"] = "done"
     except Superseded:
-        job["stale"] = True               # 等的时候网格换了。字节已经存下，界面会用它在新的网格上重算
+        job["stale"] = True               # the grid changed while waiting. The bytes are saved, and the interface recomputes with them on the new grid
         job["status"] = "done"
     except Exception as e:
         if not isinstance(e, (atlas.AtlasError, ValueError)):
@@ -844,7 +1120,7 @@ def _run_qrng_job(job, grid, grid_id, params, meta, key):
 
 @app.get("/api/nations/frame/<int:turn>")
 def nations_frame(turn):
-    """第 turn 回合结束时的领土图（第 0 张是建国时的）。"""
+    """The territory map at the end of turn turn (number 0 is the one at founding)."""
     with S.lock:
         frames = S.frames
         if frames is None or not 0 <= turn < len(frames["data"]):
@@ -856,7 +1132,7 @@ def nations_frame(turn):
 
 @app.get("/api/nations/history")
 def nations_history():
-    """整段历史：每一回合各国问了什么、测量前的概率、答了什么、做了什么，关系、边界和大事。"""
+    """The whole history: what each nation was asked each turn, the probabilities before measurement, the answers, the actions, ties, borders and events."""
     with S.lock:
         frames = S.frames
         if frames is None:
@@ -873,7 +1149,7 @@ def _read_record(stem):
 
 
 def _tile_stem(tile, params, run):
-    """一个分块的缓存文件名。地址也算进去：指向测试服务时得到的结果，不会被当成正式服务的结果。"""
+    """Cache file name of one tile. The address is part of it: results from a test service are never taken for the real service's."""
     digest = hashlib.sha256(
         tile.data.tobytes() + json.dumps([params, run, ATLAS_BASE], sort_keys=True).encode())
     return GRIDS / f"atlas_{digest.hexdigest()[:16]}"
@@ -887,7 +1163,7 @@ def _load_cached(stem):
 
 
 def _run_atlas_job(job, grid, grid_id, params, meta, key, tile_mode):
-    """把网格按分块逐个交给 Atlas，再拼起来。碰到大小上限就把分块减半重来。"""
+    """Hand the grid to Atlas tile by tile and stitch the results. On hitting the size limit, halve the tiles and start again."""
     try:
         GRIDS.mkdir(exist_ok=True)
         client = atlas.Atlas(key, ATLAS_BASE)
@@ -899,7 +1175,7 @@ def _run_atlas_job(job, grid, grid_id, params, meta, key, tile_mode):
             raw = np.zeros(grid.shape, dtype=np.float64)
             with job["lock"]:
                 job.update(tiles_total=len(todo), tiles_done=0, tiles_cached=0,
-                           tile_shape=list(shape), partial=grid.copy(),   # 没算完的块先显示原样
+                           tile_shape=list(shape), partial=grid.copy(),   # tiles not yet computed are shown as they were
                            layers=_layers(grid.shape[0], shape, every), done=set())
                 job["version"] += 1
             try:
@@ -911,7 +1187,7 @@ def _run_atlas_job(job, grid, grid_id, params, meta, key, tile_mode):
                     raise
                 bits = size_bits - 1
                 remember_bits(bits)
-                job["note"] = "这个大小的分块超出了 Atlas 的上限，已改用小一半的分块重新提交。"
+                job["note"] = "Tiles of this size were over the Atlas limit; resubmitted at half the size."
 
         meta.update(seconds=round(time.time() - job["started"], 1),
                     job_id=first_id if len(todo) == 1 else None,
@@ -922,7 +1198,7 @@ def _run_atlas_job(job, grid, grid_id, params, meta, key, tile_mode):
             if S.grid_id == grid_id:
                 job["meta"] = apply_processed(raw, meta)
             else:
-                job["stale"] = True       # 等结果的时候体素网格变了：结果已缓存，但不套用
+                job["stale"] = True       # the voxel grid changed while waiting: the result is cached but not applied
         job["status"] = "done"
     except Exception as e:
         if not isinstance(e, (atlas.AtlasError, ValueError)):
@@ -935,7 +1211,7 @@ def _run_atlas_job(job, grid, grid_id, params, meta, key, tile_mode):
 
 
 def _run_tiles(client, job, todo, raw, params, run):
-    # 内容相同的分块（对称的模型常有）归成一组，只提交一次
+    # tiles with identical content (common in symmetric models) form one group and are submitted once
     groups = {}
     for tile in todo:
         groups.setdefault(_tile_stem(tile, params, run), []).append(tile)
@@ -943,7 +1219,7 @@ def _run_tiles(client, job, todo, raw, params, run):
 
     def one(group):
         if tiling.is_untouched(group[0], params):
-            result, cached, atlas_job_id = group[0].data, True, None     # 引擎不会改变它，不用提交
+            result, cached, atlas_job_id = group[0].data, True, None     # the engine would not change it, so it is not submitted
         else:
             result, cached, atlas_job_id = _atlas_tile(client, job, group[0], params, run)
         with job["lock"]:
@@ -956,7 +1232,7 @@ def _run_tiles(client, job, todo, raw, params, run):
             job["version"] += 1
         return atlas_job_id
 
-    first_id = one(groups[0])   # 第一块单独跑：万一超出大小上限，只浪费一个任务
+    first_id = one(groups[0])   # the first tile runs alone: if it is over the size limit, only one job is wasted
     if len(groups) > 1:
         with ThreadPoolExecutor(max_workers=ATLAS_PARALLEL) as pool:
             futures = [pool.submit(one, group) for group in groups[1:]]
@@ -964,7 +1240,7 @@ def _run_tiles(client, job, todo, raw, params, run):
                 for future in as_completed(futures):
                     future.result()
             except Exception:
-                job["cancel"] = True          # 让还在等的分块停下来；已提交的任务号留着，下次接着等
+                job["cancel"] = True          # stop the tiles still waiting; submitted job ids are kept and waited for next time
                 for future in futures:
                     future.cancel()
                 raise
@@ -972,9 +1248,9 @@ def _run_tiles(client, job, todo, raw, params, run):
 
 
 def _atlas_tile(client, job, tile, params, run):
-    """一个分块：读缓存，或者 提交 → 轮询 → 取结果。返回 (结果, 是否来自缓存, Atlas 任务号)。
+    """One tile: read the cache, or submit → poll → fetch the result. Returns (result, whether it came from the cache, Atlas job id).
 
-    任务号先落盘，中途断了下次同参数会接着等，不会重复提交。
+    The job id is written to disk first; if interrupted, the next run with the same settings keeps waiting instead of submitting again.
     """
     stem = _tile_stem(tile, params, run)
     record_file = stem.with_suffix(".json")
@@ -985,7 +1261,7 @@ def _atlas_tile(client, job, tile, params, run):
     resumed = bool(record.get("job_id"))
     if not resumed:
         if job["cancel"]:
-            raise atlas.AtlasError("已停止。")
+            raise atlas.AtlasError("Stopped.")
         accepted = client.submit(atlas.build_params(tile.data, **params))
         record = {"engine": atlas.ENGINE, "job_id": accepted["job_id"],
                   "submitted_at": accepted.get("submitted_at"), "params": params, "run": run,
@@ -997,13 +1273,13 @@ def _atlas_tile(client, job, tile, params, run):
     started = time.time()
     while True:
         if job["cancel"]:
-            raise atlas.AtlasError("另一个分块失败了，已停止等待。")
+            raise atlas.AtlasError("Another tile failed; stopped waiting.")
         try:
             status = client.status(job_id)
         except atlas.AtlasError as e:
-            if resumed and e.status == 404:   # 以前存下的任务号查不到了：挪开记录，下次重新提交
+            if resumed and e.status == 404:   # a job id saved earlier can no longer be found: move the record aside and resubmit next time
                 record_file.replace(stem.with_suffix(".failed.json"))
-                raise atlas.AtlasError(f"之前保存的任务已经查不到了，再运行一次会重新提交。（{e}）") from e
+                raise atlas.AtlasError(f"A saved job can no longer be found; run again to resubmit ({e}).") from e
             raise
         resumed = False
         state = str(status.get("status", "")).lower()
@@ -1012,16 +1288,16 @@ def _atlas_tile(client, job, tile, params, run):
         if state in atlas.DONE:
             break
         if state in atlas.FAILED:
-            record_file.replace(stem.with_suffix(".failed.json"))   # 留作记录，但下次重新提交
+            record_file.replace(stem.with_suffix(".failed.json"))   # kept as a record, but resubmitted next time
             err = status.get("error")
             detail = err.get("message") if isinstance(err, dict) else err
             if atlas.is_payload_error(detail):
                 raise atlas.PayloadTooLarge(
-                    f"数据超过了 Atlas 单个任务约 2 MB 的上限，分得再小也不行。（{detail}）")
-            raise atlas.AtlasError(f"Atlas 任务 {state}：{detail or '没有给出原因'}")
+                    f"The data is over Atlas's ~2 MB per-job limit even at the smallest tiles ({detail}).")
+            raise atlas.AtlasError(f"Atlas job {state}: {detail or 'no reason given'}")
         if time.time() - started > ATLAS_TIMEOUT:
             raise atlas.AtlasError(
-                f"等了 {ATLAS_TIMEOUT // 60} 分钟任务还是 {state}。任务号已保存，稍后用同样的参数再运行会接着等。")
+                f"Still {state} after {ATLAS_TIMEOUT // 60} minutes. The job id is saved; run again with the same settings to keep waiting.")
         time.sleep(ATLAS_POLL)
 
     result = atlas.extract_grid(client.result(job_id), tile.data.shape)
@@ -1032,7 +1308,7 @@ def _atlas_tile(client, job, tile, params, run):
 
 
 def _layers(n, shape, tiles):
-    """水平方向不切、只沿竖直方向分成一层层的块时：每块几层、共几块、哪几块是空的。别的切法返回 None。"""
+    """When the grid is not cut horizontally and is only divided into layers vertically: layers per tile, number of tiles, and which tiles are empty. None for any other tiling."""
     if shape[0] != n or shape[1] != n or shape[2] == n:
         return None
     return {"thickness": shape[2], "count": n // shape[2],
@@ -1040,7 +1316,7 @@ def _layers(n, shape, tiles):
 
 
 def _frontier(job):
-    """一层层往上算的时候，从底下数已经连续算完到第几层（界面上的扫描面就停在这里）。"""
+    """When computing layer by layer upwards, how many layers from the bottom are done without a gap (the scan plane in the interface stops here)."""
     layers = job["layers"]
     if not layers:
         return None
@@ -1068,7 +1344,7 @@ def _job_view(job):
 
 @app.get("/api/process/<job_id>/preview")
 def job_preview(job_id):
-    """算到一半的样子：已完成的分块用结果，没完成的先用原样。"""
+    """What it looks like half-way: finished tiles show their result, unfinished ones show as they were."""
     job = S.jobs.get(job_id)
     if job is None:
         abort(404)
@@ -1088,13 +1364,13 @@ def job_status(job_id):
     return jsonify(_job_view(job))
 
 
-# ── Atlas 账户里的任务列表 ─────────────────────────────────────────────────
+# ── The account's Atlas jobs ──────────────────────────────────────────────
 
 JOB_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def local_records():
-    """本应用提交过的任务：Atlas 任务号 → grids/ 里的记录。文件没变就不重读，轮询时不用每次读几百个文件。"""
+    """Jobs this app submitted: Atlas job id → record in grids/. Unchanged files are not re-read, so polling does not read hundreds of files each time."""
     fresh = {}
     try:
         entries = [e for e in os.scandir(GRIDS) if e.name.startswith("atlas_") and e.name.endswith(".json")]
@@ -1115,7 +1391,7 @@ def local_records():
 
 
 def account_id(client, key):
-    """这个 key 所属账户的 id，用来区分自己的任务和组织里别人的。查不到就不区分。"""
+    """The id of the account this key belongs to, to tell our own jobs from others in the organisation. When it cannot be found, no distinction is made."""
     tag = hashlib.sha256(f"{key} {ATLAS_BASE}".encode()).hexdigest()
     if S.account is None or S.account[0] != tag:
         try:
@@ -1130,7 +1406,7 @@ def job_row(item, records, me):
     status, progress = str(item.get("status") or "").lower(), None
     live = S.live.get(job_id)
     if live and status not in atlas.DONE | atlas.FAILED:
-        # 列表里的状态是服务端最后记下来的，会慢半拍；自己正在轮询的任务用轮询到的
+        # the state in the list is the last one the server recorded and lags a little; jobs we are polling ourselves use the polled state
         status, progress = live["status"], live.get("progress")
     record = records.get(job_id)
     return {
@@ -1146,13 +1422,13 @@ def job_row(item, records, me):
 def atlas_client():
     key, _ = load_key()
     if not key:
-        raise ValueError("还没有设置 Atlas API key。")
+        raise ValueError("No Atlas API key set.")
     return atlas.Atlas(key, ATLAS_BASE), key
 
 
 @app.get("/api/atlas/jobs")
 def atlas_jobs():
-    """账户里的 Atlas 任务，新的在前。本应用提交的带上实验名和分块位置。"""
+    """The account's Atlas jobs, newest first. Those this app submitted carry the experiment name and tile position."""
     client, key = atlas_client()
     limit = int(clamp(request.args.get("limit"), 1, 200, 50))
     page = client.jobs(limit=limit, cursor=request.args.get("cursor") or None)
@@ -1163,7 +1439,7 @@ def atlas_jobs():
 
 @app.get("/api/atlas/jobs/<job_id>")
 def atlas_job_detail(job_id):
-    """一个任务现在的状态和失败原因。结果不转发：完成的任务会带着整个数组。"""
+    """A job's present state and reason for failure. The result is not forwarded: a finished job carries the whole array."""
     if not JOB_ID.fullmatch(job_id):
         abort(404)
     status = atlas_client()[0].status(job_id)
@@ -1175,13 +1451,13 @@ def atlas_job_detail(job_id):
         warnings=[str(w) for w in status.get("warnings") or []])
 
 
-# ── 第四、五步：转回模型、打印检查、导出 ──────────────────────────────────────
+# ── Steps 4 and 5: back to a model, print check, export ──────────────────────
 
 def snapshot():
-    """现在的模型、网格和处理结果。这些数组只会被整个换掉，不会被就地修改，拿到引用就能在锁外用。"""
+    """The present model, grid and processed result. These arrays are only ever replaced whole, never changed in place, so a reference can be used outside the lock."""
     with S.lock:
         if S.processed is None:
-            raise ValueError("先运行量子处理。")
+            raise ValueError("Run the quantum step first.")
         return SimpleNamespace(
             mesh=S.mesh, grid=S.grid, processed=S.processed, scale=S.scale, transform=S.transform,
             grid_params=S.grid_params, meta=S.proc_meta, name=S.name, up=S.up,
@@ -1189,7 +1465,7 @@ def snapshot():
 
 
 def base_levelset(now, refine):
-    """原模型的水平集（VDB from Polygons）。同一个模型、网格和细化倍数只算一次。"""
+    """The original model's level set (VDB from Polygons). Computed once per model, grid and refine factor."""
     key = (now.model_id, now.grid_id, refine)
     hit = S.levelset_cache
     if hit is None or hit[0] != key:
@@ -1200,10 +1476,10 @@ def base_levelset(now, refine):
 
 
 def build_mesh(b, now, check):
-    """返回 (网格坐标里的模型, 毫米模型, 报告)。now 是 snapshot()，check 在每个阶段之间问一次还要不要算。
+    """Returns (model in grid coordinates, model in millimetres, report). now is snapshot(); check asks between stages whether to go on.
 
-    默认是在量子结果上直接取阈值。用到细化、体素平滑、加厚收缩、闭合或「推动表面」时，
-    改走水平集：模型（或量子结果的等值面）→ 有符号距离场 → 在体素上运算 → 取面。
+    By default the quantum result is thresholded directly. With refine, voxel smoothing, thicken or shrink, closing, or Push Surface,
+    the level-set path is taken instead: model (or the isosurface of the quantum result) → signed distance field → operations on voxels → surface.
     """
     n = now.grid.shape[0]
     level = clamp(b.get("level"), 0.01, 0.99, 0.5)
@@ -1213,7 +1489,7 @@ def build_mesh(b, now, check):
     method = "advect" if b.get("method") == "advect" else "threshold"
     refine = int(clamp(b.get("refine"), 1, 8, 1))
     if refine not in (1, 2, 4, 8) or n * refine > MAX_FINE:
-        raise ValueError(f"细化后的网格不能超过 {MAX_FINE}³。")
+        raise ValueError(f"The refined grid cannot exceed {MAX_FINE}³.")
     amount = clamp(b.get("amount"), 0.0, 16.0, 0.0)
     field = b.get("field") if b.get("field") in levelset.FIELDS else "threshold"
     vfilter = b.get("vfilter") if b.get("vfilter") in levelset.FILTERS else "none"
@@ -1222,11 +1498,12 @@ def build_mesh(b, now, check):
     close = clamp(b.get("close"), 0.0, 8.0, 0.0)
 
     voxel_ops = vfilter != "none" or grow != 0 or close > 0
+    skipped = []
     if method == "threshold" and refine == 1 and not voxel_ops:
         mesh, total = pipeline.grid_to_mesh(now.processed, level=level, keep=keep, smooth=smooth)
     else:
         if method == "advect":
-            # 平流最费时间；只调后面的体素运算时不用重算
+            # advection is the slowest; it is not recomputed when only the later voxel operations change
             key = (now.model_id, now.grid_id, now.proc_id, refine, amount, field,
                    level if field == "threshold" else None)
             hit = S.advect_cache
@@ -1239,9 +1516,15 @@ def build_mesh(b, now, check):
             shape = levelset.from_density(now.processed, level, refine)
         check()
         shape = levelset.fit(shape, abs(grow) + close + vwidth + 4)
-        shape = levelset.smooth(shape, vfilter, vwidth)
-        shape = levelset.close(shape, close)
-        shape = levelset.offset(shape, grow)
+        # voxel operations can erase walls that are too thin: whichever step makes the surface vanish is skipped, and the report says so
+        for name, op in (("smooth", lambda x: levelset.smooth(x, vfilter, vwidth)),
+                         ("close", lambda x: levelset.close(x, close)),
+                         ("grow", lambda x: levelset.offset(x, grow))):
+            out = op(shape)
+            if out.sdf.min() < 0 < out.sdf.max():
+                shape = out
+            else:
+                skipped.append(name)
         check()
         mesh, total = pipeline.finish_mesh(levelset.to_mesh(shape), keep=keep, smooth=smooth)
 
@@ -1249,7 +1532,7 @@ def build_mesh(b, now, check):
     printed, report = pipeline.prepare_for_print(mesh, now.scale, height)
     report.update(total_parts=total, level=level, keep=keep, smooth=smooth, height=height,
                   method=method, refine=refine, amount=amount, field=field, vfilter=vfilter,
-                  vwidth=vwidth, grow=grow, close=close, proc_id=now.proc_id,
+                  vwidth=vwidth, grow=grow, close=close, proc_id=now.proc_id, skipped=skipped,
                   fine_voxel_mm=round(report["voxel_mm"] / refine, 3))
     return mesh, printed, report
 
@@ -1257,10 +1540,13 @@ def build_mesh(b, now, check):
 @app.post("/api/mesh")
 def mesh_preview():
     b = body()
-    snapshot()                                   # 还没有处理结果就马上说，不用排队
+    snapshot()                                   # say at once when there is no processed result yet, without queueing
     with heavy(MESH) as check:
         mesh, _, report = build_mesh(b, snapshot(), check)
     return binary(mesh_bytes(mesh), report)
+
+
+EXPORT_FORMATS = ("stl", "obj", "ply", "glb")
 
 
 @app.post("/api/export")
@@ -1269,7 +1555,7 @@ def export():
     snapshot()
     with heavy(MESH) as check:
         now = snapshot()
-        _, printed, report = build_mesh(b, now, check)
+        shaped, printed, report = build_mesh(b, now, check)
         meta = now.meta
         n = now.grid.shape[0]
         name = f"{meta['run']}_{meta['mode']}_n{n}_L{int(round(report['level'] * 100)):03d}"
@@ -1278,16 +1564,39 @@ def export():
         if report["refine"] > 1:
             name += f"_x{report['refine']}"
         OUTPUT.mkdir(exist_ok=True)
-        printed.export(OUTPUT / f"{name}.stl")
-        # 同名 .json 记下这次用的全部参数，方便复现和提交作品时说明流程
-        sidecar = {"model": now.name, "up": now.up, "grid": {"n": n, **now.grid_params},
-                   "process": {k: meta.get(k) for k in
-                               ("mode", "run", "params", "tiles", "job_id", "min", "max", "nations", "qrng")
-                               if meta.get(k) is not None or k in ("tiles", "job_id")},
-                   "mesh": report, "exported_at": time.strftime("%Y-%m-%d %H:%M:%S")}
-        (OUTPUT / f"{name}.json").write_text(
-            json.dumps(sidecar, indent=1, ensure_ascii=False), encoding="utf-8")
-        return jsonify(file=f"{name}.stl", folder="output", report=report)
+        # formats: any of stl, obj, ply, glb (stl alone by default). material: carry the colour where the format holds it.
+        formats = [f for f in dict.fromkeys(b.get("formats") or ["stl"]) if f in EXPORT_FORMATS] or ["stl"]
+        with_material = b.get("material", True) is not False
+        # Material (Beta): vertex colours taken from the colour grid processed along with the form
+        colours = material_colours("processed", check) if with_material else None
+        tinted = None
+        if colours is not None and len(shaped.vertices) == len(printed.vertices):
+            tinted = printed.copy()
+            rgb = material.at_points(colours, shaped.vertices)
+            tinted.visual.vertex_colors = np.concatenate([rgb, np.full((len(rgb), 1), 255, np.uint8)], axis=1)
+        files = []
+        for f in formats:
+            (tinted if tinted is not None and f != "stl" else printed).export(OUTPUT / f"{name}.{f}")
+            files.append(f"{name}.{f}")
+        # a .json of the same name records every setting used, for reproducing the piece and describing the process when submitting it
+        if b.get("sidecar", True) is not False:
+            sidecar = {"model": now.name, "up": now.up, "grid": {"n": n, **now.grid_params},
+                       "process": {k: meta.get(k) for k in
+                                   ("mode", "run", "params", "tiles", "job_id", "min", "max", "nations", "subdiv", "qrng")
+                                   if meta.get(k) is not None or k in ("tiles", "job_id")},
+                       "mesh": report, "exported_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            (OUTPUT / f"{name}.json").write_text(
+                json.dumps(sidecar, indent=1, ensure_ascii=False), encoding="utf-8")
+            files.append(f"{name}.json")
+        painted = None
+        # with the default request (stl alone), a coloured .glb is saved beside it as before
+        if tinted is not None and "formats" not in b:
+            tinted.export(OUTPUT / f"{name}.glb")
+            painted = f"{name}.glb"
+            files.append(painted)
+        elif tinted is not None:
+            painted = next((x for x in files if x.rsplit(".", 1)[1] in ("glb", "ply", "obj")), None)
+        return jsonify(file=files[0], files=files, folder="output", report=report, painted=painted)
 
 
 @app.get("/api/download/<path:name>")
@@ -1295,7 +1604,7 @@ def download(name):
     return send_from_directory(OUTPUT, name, as_attachment=True)
 
 
-# ── 页面 ────────────────────────────────────────────────────────────────
+# ── Pages ───────────────────────────────────────────────────────────────
 
 @app.get("/api/state")
 def state():
@@ -1307,7 +1616,7 @@ def state():
 
 @app.get("/")
 def index():
-    # Quantum Sculptor 界面（web/，构建到 static/studio/）；没有构建时用原来的界面
+    # the QPE interface (web/, built into static/studio/); without a build, the original interface
     if (STATIC / "studio" / "index.html").exists():
         return send_from_directory(STATIC / "studio", "index.html")
     return send_from_directory(STATIC, "index.html")
@@ -1315,7 +1624,7 @@ def index():
 
 @app.get("/classic")
 def classic():
-    """原来的界面，方便对照。"""
+    """The original interface, for comparison."""
     return send_from_directory(STATIC, "index.html")
 
 
@@ -1330,10 +1639,10 @@ def studio(name="index.html"):
 
 @app.get("/fonts/<path:name>")
 def studio_fonts(name):
-    """新界面的字体。它的样式表里写的是 /fonts/...：开发服务器直接从 web/public/fonts/ 给，
-    构建之后这些文件在 static/studio/fonts/，要靠这里才取得到。字体是授权的，不在仓库里；
-    没有就 404，界面落到系统的等宽字体上。新界面读长文用的 TWK Everett 和原界面是同一套文件，
-    所以构建里没有的，再到原界面的 static/fonts/ 里找。"""
+    """Fonts of the new interface. Its stylesheet says /fonts/...: the dev server serves them straight from web/public/fonts/,
+    after a build the files are in static/studio/fonts/ and are reached through here. The fonts are licensed and not in the repository;
+    without them this is a 404 and the interface falls back to the system monospace font. TWK Everett, the long-reading face of the new interface, is the same set of files as the original interface's,
+    so what the build lacks is looked for in the original interface's static/fonts/."""
     for folder in (STATIC / "studio" / "fonts", STATIC / "fonts"):
         if (folder / name).is_file():
             return send_from_directory(folder, name)
@@ -1342,12 +1651,12 @@ def studio_fonts(name):
 
 def main():
     global HOME, ATLAS_BASE, INPUT, GRIDS, OUTPUT
-    p = argparse.ArgumentParser(description="Quantum Sculptor")
+    p = argparse.ArgumentParser(description="QPE")
     p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--open", action="store_true", help="启动后打开浏览器")
-    p.add_argument("--home", help="存放 API key 的目录（默认 ~/.quantum-sculpting）")
-    p.add_argument("--data", help="input/、grids/、output/ 所在的目录（默认是项目文件夹）")
-    p.add_argument("--atlas-base", help="Atlas API 地址（测试时指向本地假服务）")
+    p.add_argument("--open", action="store_true", help="open the browser after starting")
+    p.add_argument("--home", help="folder that holds the API key (default ~/.quantum-sculpting)")
+    p.add_argument("--data", help="folder that holds input/, grids/ and output/ (default: the project folder)")
+    p.add_argument("--atlas-base", help="Atlas API address (points at a local fake service in tests)")
     args = p.parse_args()
     if args.home:
         HOME = Path(args.home)
@@ -1359,7 +1668,7 @@ def main():
     for d in (INPUT, GRIDS, OUTPUT):
         d.mkdir(parents=True, exist_ok=True)
     url = f"http://127.0.0.1:{args.port}"
-    print(f"Quantum Sculptor is running at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"QPE is running at {url}  (Ctrl+C to stop)", flush=True)
     if args.open:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     app.run(host="127.0.0.1", port=args.port, threaded=True, debug=False)
