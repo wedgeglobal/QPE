@@ -1,6 +1,6 @@
 # Quantum Procedural Engine
 
-**Design with uncertainty.** QPE is an open tool for procedural 3D design in which every step is
+**Create with uncertainty.** QPE is an open tool for procedural 3D design in which every step is
 decided by a quantum measurement. Start from a primitive (a column, a wall, a vase), choose an
 engine, and let the form grow from the answers. No two runs repeat.
 

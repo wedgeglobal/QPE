@@ -713,12 +713,12 @@ function ViewportShading({ tables, render }: { tables: ShaderTables[]; render: b
   const table = tables.find((t) => t.id === shade.tables) ?? tables[0]
   return (
     <div className="vp-shade">
-      <ol className="focus-strip__steps vp-shade__modes" aria-label="Viewport shading">
+      <ol className="vt" aria-label="Viewport shading">
         {DISPLAYS.map((d) => {
           const off = d.id === 'material' && !hasMaterial
           return (
             <li key={d.id}>
-              <button className={'focus-strip__s focus-strip__s--done vp-shade__m' + (display === d.id ? ' focus-strip__s--on' : '')} aria-pressed={display === d.id} aria-label={d.t}
+              <button className={'vt__b' + (display === d.id ? ' vt__b--on' : '')} aria-pressed={display === d.id} aria-label={d.t}
                 disabled={off} data-tip={d.t} data-tip-desc={off ? 'This model has no material. Open an asset pack or a GLB with a colour map.' : d.d} onClick={() => pickDisplay(d.id, tables.length > 0)}>
                 <Icon name={d.icon} />
               </button>
@@ -947,27 +947,27 @@ function FocusStrip() {
   }
   const setFocus = useStore((s) => s.setFocus)
   const evolve = hasHistory(st.mode)
-  const steps: { id: StageName; t: string; done: boolean }[] = [
-    { id: 'model', t: 'Model', done: st.model },
-    { id: 'voxels', t: 'Voxels', done: st.grid },
-    { id: evolve ? 'evolve' : 'quantum', t: st.mode === 'subdivide' ? 'Subdivide' : evolve ? 'Evolve' : 'Result', done: st.proc },
-    { id: 'mesh', t: 'Mesh', done: st.mesh },
+  const steps: { id: StageName; t: string; icon: string; d: string; done: boolean }[] = [
+    { id: 'model', t: 'Model', icon: 'model', d: 'The model as it was opened.', done: st.model },
+    { id: 'voxels', t: 'Voxels', icon: 'grid', d: 'The model as a grid of cells.', done: st.grid },
+    { id: evolve ? 'evolve' : 'quantum', t: st.mode === 'subdivide' ? 'Subdivide' : evolve ? 'Evolve' : 'Result', icon: 'quantum', d: 'The grid after the transform.', done: st.proc },
+    { id: 'mesh', t: 'Mesh', icon: 'print', d: 'The printable surface.', done: st.mesh },
   ]
   // the scan sweep belongs to the quantum step (and is a piece in the library)
   const at = focus.stage === 'scan' ? (evolve ? 'evolve' : 'quantum') : focus.stage
   return (
-    <div className="focus-strip">
-      <ol className="focus-strip__steps" aria-label="Show">
-        {steps.map((x) => {
-          const on = st.model && x.id === at
-          return (
-            <li key={x.id}>
-              <button className={'focus-strip__s' + (on ? ' focus-strip__s--on' : '') + (x.done ? ' focus-strip__s--done' : '')}
-                disabled={!x.done} aria-pressed={on} onClick={() => setFocus(x.id, `Showing ${x.t.toLowerCase()}`)}>{x.t}</button>
-            </li>
-          )
-        })}
-      </ol>
-    </div>
+    <ol className="vt" aria-label="Show">
+      {steps.map((x) => {
+        const on = st.model && x.id === at
+        return (
+          <li key={x.id}>
+            <button className={'vt__b' + (on ? ' vt__b--on' : '')} disabled={!x.done} aria-pressed={on} aria-label={x.t}
+              data-tip={x.t} data-tip-desc={x.done ? x.d : 'Not made yet.'} onClick={() => setFocus(x.id, `Showing ${x.t.toLowerCase()}`)}>
+              <Icon name={x.icon} />
+            </button>
+          </li>
+        )
+      })}
+    </ol>
   )
 }

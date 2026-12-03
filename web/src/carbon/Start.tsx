@@ -50,11 +50,16 @@ const SPHERE: [number, number, number][] = Array.from({ length: 640 }, (_, i) =>
 
 /** A Bloch sphere as a dot matrix in 3D. The share of bright dots is the chance of 0. The pointer sets the
  *  state, a click measures it, a drag turns the sphere and the wheel (or a pinch) zooms. */
+const REST = { pitch: 0.32, spin: 0.16 }   // the resting tilt, and the slow turn (one turn in about 40 seconds)
+
 function Qubit() {
   const state = useRef({ theta: 1.25, phi: 0.4, goal: null as { theta: number; phi: number } | null, flash: 0, landed: null as Shot | null, trail: [] as { x: number; y: number; z: number }[] })
-  const view = useRef({ yaw: -0.5, pitch: 0.32, zoom: 1, rest: 0 })
+  // yaw and pitch carry a velocity (a flick keeps turning and slows down), zoom eases to its goal, and
+  // a few seconds after the last touch the pitch and the zoom drift back to where they started
+  const view = useRef({ yaw: -0.5, pitch: REST.pitch, zoom: 1, zoomTo: 1, vyaw: REST.spin, vpitch: 0, touched: -1e9 })
+  const calm = useRef(typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
   const clock = useRef(0)
-  const drag = useRef<{ x: number; y: number; moved: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; moved: number; at: number } | null>(null)
   const touches = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef(0)
   const [p0, setP0] = useState(0.66)
@@ -64,9 +69,23 @@ function Qubit() {
 
   const ref = useCanvas((c, w, h, t, ink) => {
     const s = state.current, v = view.current
-    // the sphere turns by itself, one turn in about 40 seconds; a drag holds it, and it goes on 1.5 s after
     const dt = Math.min(0.1, Math.max(0, t - clock.current)); clock.current = t
-    if (!drag.current && t > v.rest) v.yaw += dt * 0.16
+    if (!drag.current) {
+      // momentum: the turn keeps its speed and settles into the slow spin; the tilt coasts to a stop
+      const k = 1 - Math.exp(-2.2 * dt)
+      v.vyaw += (REST.spin - v.vyaw) * k
+      v.vpitch -= v.vpitch * (1 - Math.exp(-3.5 * dt))
+      v.yaw += v.vyaw * dt
+      v.pitch += v.vpitch * dt
+      if (v.pitch > 1.45 || v.pitch < -1.45) { v.pitch = Math.max(-1.45, Math.min(1.45, v.pitch)); v.vpitch = 0 }
+      // left alone for a while, it eases home
+      if (t - v.touched > 3.5) {
+        const home = 1 - Math.exp(-0.9 * dt)
+        v.pitch += (REST.pitch - v.pitch) * home
+        v.zoomTo += (1 - v.zoomTo) * home
+      }
+    }
+    v.zoom += (v.zoomTo - v.zoom) * (1 - Math.exp(-9 * dt))
     const r = Math.max(40, Math.min(280, Math.min(w, h) / 2 - 34)) * v.zoom, cx = w / 2, cy = h / 2
     geo.current = { cx, cy, r }
     const cyw = Math.cos(v.yaw), syw = Math.sin(v.yaw), cp = Math.cos(v.pitch), sp = Math.sin(v.pitch)
@@ -162,12 +181,16 @@ function Qubit() {
     const x = X * cyw - z1 * syw, z = X * syw + z1 * cyw
     state.current.goal = { theta: Math.acos(Math.max(-1, Math.min(1, -y))), phi: Math.atan2(z, x) }
   }
-  const zoomBy = (f: number) => { view.current.zoom = Math.max(0.5, Math.min(2.2, view.current.zoom * f)) }
+  const zoomBy = (f: number) => {
+    const v = view.current
+    v.zoomTo = Math.max(0.5, Math.min(2.2, v.zoomTo * f)); v.touched = clock.current
+    if (calm.current) v.zoom = v.zoomTo
+  }
   const down = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (touches.current.size === 2) { const [a, b] = [...touches.current.values()]; pinch.current = Math.hypot(a.x - b.x, a.y - b.y); drag.current = null }
-    else drag.current = { x: e.clientX, y: e.clientY, moved: 0 }
+    else { drag.current = { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() }; view.current.vyaw = 0; view.current.vpitch = 0 }
   }
   const move = (e: React.PointerEvent) => {
     if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -182,16 +205,27 @@ function Qubit() {
     const dx = e.clientX - g.x, dy = e.clientY - g.y
     g.moved += Math.abs(dx) + Math.abs(dy); g.x = e.clientX; g.y = e.clientY
     if (g.moved < 4) return
-    const v = view.current
+    const v = view.current, now = performance.now(), ds = Math.max(0.008, (now - g.at) / 1000)
+    g.at = now
     v.yaw += dx * 0.008
     v.pitch = Math.max(-1.45, Math.min(1.45, v.pitch + dy * 0.008))
+    // the speed of the hand, smoothed, is what the sphere keeps when it is let go
+    v.vyaw += (dx * 0.008 / ds - v.vyaw) * 0.35
+    v.vpitch += (dy * 0.008 / ds - v.vpitch) * 0.35
+    v.touched = clock.current
   }
   const up = (e: React.PointerEvent) => {
     touches.current.delete(e.pointerId)
     pinch.current = 0
     const g = drag.current
     drag.current = null
-    if (g && g.moved >= 4) view.current.rest = clock.current + 1.5
+    if (g && g.moved >= 4) {
+      const v = view.current
+      // a hand that stopped before letting go leaves no spin; neither does reduced motion
+      if (calm.current || performance.now() - g.at > 90) { v.vyaw = 0; v.vpitch = 0 }
+      v.vyaw = Math.max(-9, Math.min(9, v.vyaw)); v.vpitch = Math.max(-6, Math.min(6, v.vpitch))
+      v.touched = clock.current
+    }
     if (g && g.moved < 4) measure()
   }
   // the wheel zooms the sphere and never scrolls the page under it
@@ -208,7 +242,7 @@ function Qubit() {
     s.landed = out; s.flash = 1; s.goal = null; s.trail = []
     setShots((a) => [...a.slice(-47), out])
   }
-  const reset = () => { view.current = { yaw: -0.5, pitch: 0.32, zoom: 1, rest: 0 } }
+  const reset = () => { const v = view.current; v.zoomTo = 1; v.vpitch = 0; v.touched = -1e9 }
   const zeros = shots.filter((v) => v === 0).length
   return (
     <figure className="cq-qubit">
@@ -217,7 +251,7 @@ function Qubit() {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => { if (!drag.current) state.current.goal = null }} onDoubleClick={reset}
         onKeyDown={(e) => {
           const v = view.current
-          if (e.key === 'ArrowLeft') { v.rest = clock.current + 1.5; v.yaw -= 0.15 } else if (e.key === 'ArrowRight') { v.rest = clock.current + 1.5; v.yaw += 0.15 }
+          if (e.key === 'ArrowLeft') { v.touched = clock.current; v.vyaw = -1.2 } else if (e.key === 'ArrowRight') { v.touched = clock.current; v.vyaw = 1.2 }
           else if (e.key === 'ArrowUp') v.pitch = Math.max(-1.45, v.pitch - 0.15); else if (e.key === 'ArrowDown') v.pitch = Math.min(1.45, v.pitch + 0.15)
           else if (e.key === '+' || e.key === '=') zoomBy(1.15); else if (e.key === '-') zoomBy(1 / 1.15)
           else if (e.key === 'Enter' || e.key === ' ') measure(); else return
@@ -303,7 +337,7 @@ function StartShapes() {
   return (
     <div className="cq-spins" role="group" aria-label="Start with a template">
       {SHAPES.map((s) => (
-        <button key={s.id} type="button" className="cq-spins__b" disabled={busy} onClick={() => upload(shapeFile(s.id), '+z', true)} data-tip={s.t} data-tip-desc={s.d}>
+        <button key={s.id} type="button" className="cq-spins__b" disabled={busy} onClick={() => upload(shapeFile(s.id), '+z')} data-tip={s.t} data-tip-desc={s.d}>
           <ShapeIcon id={s.id} size={40} />
           <span>{s.t}</span>
         </button>
@@ -342,7 +376,7 @@ export function Start() {
       <section className="cq-start__main">
         <div className="cq-start__hero">
           <div className="cq-start__copy">
-            <h1 className="cq-start__t">Design with uncertainty.</h1>
+            <h1 className="cq-start__t">Create with uncertainty.</h1>
             <p className="cq-start__p">Start from a primitive: a column, a wall, a vase. Each turn, a qubit is measured and the form grows from the answer. No two runs repeat.</p>
           </div>
           <Qubit />
@@ -358,8 +392,8 @@ export function Start() {
         </ol>
       </section>
       <aside className="cq-start__tiles">
-        <Tile title="Open a File" note="A mesh, or an asset pack as a .zip. Drop it anywhere." glyph="open" onClick={() => file.current?.click()} />
-        <Tile title="Start with a Template" note="Three solids and four Calabi-Yau sections." glyph="shape"><StartShapes /></Tile>
+        <Tile title="Open a File" note="STL, OBJ, FBX, glTF, GLB, PLY or OFF, or a .zip with the model and its textures. Drop it anywhere." glyph="open" onClick={() => file.current?.click()} />
+        <Tile title="Start with a Template" note="Pick a ready-made form and start exploring right away." glyph="shape"><StartShapes /></Tile>
       </aside>
     </div>
   )

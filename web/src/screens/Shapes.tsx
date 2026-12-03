@@ -23,7 +23,7 @@ export function ShapePicker({ big }: { big?: boolean }) {
   const upload = useStore((s) => s.upload)
   const busy = useStore((s) => s.busy.model)
   // the built-in shapes are small: their steps run by themselves
-  const open = (id: ShapeId) => upload(shapeFile(id), '+z', true)
+  const open = (id: ShapeId) => upload(shapeFile(id), '+z')
   return (
     <div className={'shapes' + (big ? ' shapes--big' : '')} role="group" aria-label="Start with a template">
       {SHAPES.map((s) => (

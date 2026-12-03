@@ -352,3 +352,34 @@ button.cq-tile:active { background: var(--cds-button-primary-active); }
 .cq-props__row dt { color: var(--cds-text-secondary); }
 .cq-props__row dd { margin: 0; color: var(--cds-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cq-props__row dd small { display: block; font-size: 12px; color: var(--cds-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+
+/* One viewport toolbar: stages, overlays and shading share a button. 32 px square, 16 px icon,
+   one hairline frame per group, the chosen one inverted. */
+.stage__bar { gap: 8px; }
+.vt { display: inline-flex; align-items: stretch; flex: none; height: 32px; margin: 0; padding: 0; list-style: none; box-sizing: border-box; border: 1px solid var(--cds-border-strong); background: var(--cds-layer); }
+.vt li { display: flex; }
+.vt li + li { border-left: 1px solid var(--cds-border-subtle); }
+.vt__b, .stage__bar .qs-pop__icon, .stage__bar .qs-pop__chev {
+  all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 30px; padding: 0; color: var(--cds-text-secondary); background: transparent; border: 0; border-radius: 0;
+}
+.vt__b:hover:not(:disabled):not(.vt__b--on), .stage__bar .qs-pop__icon:hover:not(.qs-pop__icon--on), .stage__bar .qs-pop__chev:hover { background: var(--cds-layer-hover); color: var(--cds-text-primary); }
+.vt__b--on, .stage__bar .qs-pop__icon--on, .stage__bar .qs-pop__icon--on:hover { background: var(--cds-text-primary); color: var(--cds-background); }
+.vt__b:disabled { opacity: .35; cursor: default; }
+.vt__b:focus-visible, .stage__bar .qs-pop__icon:focus-visible, .stage__bar .qs-pop__chev:focus-visible { box-shadow: inset 0 0 0 2px var(--cds-focus); }
+.stage__bar .qs-pop__btn, .ux .stage__tools .qs-pop__btn { display: inline-flex; align-items: stretch; height: 32px !important; box-sizing: border-box; border: 1px solid var(--cds-border-strong); border-radius: 0 !important; background: var(--cds-layer); overflow: hidden; }
+.stage__bar .qs-pop__btn:hover, .stage__bar .qs-pop__btn--open { border-color: var(--cds-border-strong); }
+.stage__bar .qs-pop__icon + .qs-pop__chev { border-left: 1px solid var(--cds-border-subtle); }
+.stage__bar .qs-pop__btn--open .qs-pop__chev { background: var(--cds-layer-selected); color: var(--cds-text-primary); }
+.stage__bar .vp-shade { gap: 4px; }
+.stage__bar .stage__tools { gap: 8px; }
+.cq-new:disabled { opacity: .4; cursor: default; background: transparent; }
+
+/* Segmented controls, everywhere: no frame and no gaps. Each option is a flat field, a hairline
+   separates neighbours, and the chosen one is filled edge to edge. */
+.cq .cds--content-switcher, .cq .qs-seg { box-shadow: none !important; gap: 0 !important; background: transparent !important; border: 0 !important; outline: 0 !important; padding: 0 !important; }
+.cq .cds--content-switcher-btn, .cq .qs-seg > .qs-seg__item { border: 0 !important; border-radius: 0 !important; outline-offset: -2px; box-shadow: none !important; background: color-mix(in srgb, var(--cds-text-primary) 6%, transparent) !important; }
+.cq .cds--content-switcher-btn::before, .cq .cds--content-switcher-btn::after { display: none !important; }
+.cq .cds--content-switcher-btn + .cds--content-switcher-btn:not(.cds--content-switcher--selected), .cq .qs-seg > .qs-seg__item + .qs-seg__item:not(.qs-seg__item--on) { box-shadow: inset 1px 0 0 var(--cds-background) !important; }
+.cq .cds--content-switcher--selected + .cds--content-switcher-btn, .cq .qs-seg > .qs-seg__item--on + .qs-seg__item { box-shadow: none !important; }
+.cq .cds--content-switcher-btn.cds--content-switcher--selected, .cq .qs-seg > .qs-seg__item--on { background: var(--cds-background-inverse) !important; color: var(--cds-text-inverse) !important; }

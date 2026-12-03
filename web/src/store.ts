@@ -164,6 +164,10 @@ export interface S {
   keyOpen: boolean
   /** A model load waiting for the answer to "replace the current model?"; null when nothing is asked. */
   swapAsk: (() => void) | null
+  /** The question is about clearing the workspace, not about opening another model. */
+  swapNew: boolean
+  /** Close the model and clear its grid, result and mesh: back to the start page. Asks first when a mesh or result has not been exported. */
+  newWorkspace: () => void
   recent: { name: string; mb: number }[]
 
   model: ModelInfo | null
@@ -213,7 +217,7 @@ export interface S {
   useTestCup: () => Promise<void>
   openRecent: (name: string) => Promise<void>
   /** Open a mesh file; `up` overrides the up axis (the built-in shapes are made with +Z up). */
-  upload: (f: File, up?: UpAxis, auto?: boolean) => Promise<void>
+  upload: (f: File, up?: UpAxis) => Promise<void>
   /** Steps run by themselves, one after another, as settings change (the built-in shapes); off, each
    *  step waits for its Run (your own models, which can be large). `stale` marks a step whose
    *  settings changed since it last ran. */
@@ -326,7 +330,7 @@ export const useStore = create<S>()((set, get) => {
   // the dialog runs the load on Replace Model. Otherwise load straight away.
   function guardSwap(go: () => Promise<void | undefined>): Promise<void> {
     const s = get()
-    if (s.model && (s.proc || s.report) && !s.exported) { set({ swapAsk: () => { go() } }); return Promise.resolve() }
+    if (s.model && (s.proc || s.report) && !s.exported) { set({ swapAsk: () => { go() }, swapNew: false }); return Promise.resolve() }
     return go().then(() => undefined)
   }
   async function run<T>(k: string, fn: () => Promise<T>): Promise<T | undefined> {
@@ -565,6 +569,19 @@ export const useStore = create<S>()((set, get) => {
     key: null,
     keyOpen: false,
     swapAsk: null,
+    swapNew: false,
+    newWorkspace: () => {
+      const clear = () => {
+        stopPlayer(); clearEvolve()
+        set({ model: null, modelMesh: null, grid: null, gridData: null, proc: null, procData: null, report: null, resultMesh: null, exported: null,
+          step: 0, error: null, stale: { vox: false, proc: false, mesh: false } })
+        try { sessionStorage.removeItem('qs-resume') } catch { /* private mode */ }
+        get().pushLog('New workspace')
+      }
+      const s = get()
+      if (s.model && (s.proc || s.report) && !s.exported) set({ swapAsk: clear, swapNew: true })
+      else clear()
+    },
     recent: [],
 
     model: null,
@@ -670,7 +687,7 @@ export const useStore = create<S>()((set, get) => {
       try { localStorage.setItem('qs-slice-color', c) } catch { /* per-viewer */ }
       set({ sliceColor: c })
     },
-    auto: (() => { try { return localStorage.getItem('qs-auto') !== '0' } catch { return true } })(),
+    auto: (() => { try { return localStorage.getItem('qs-auto') === '1' } catch { return false } })(),
     matOn: true,
     setMatOn: (v) => set({ matOn: v }),
     setAuto: (v) => {
@@ -704,9 +721,8 @@ export const useStore = create<S>()((set, get) => {
       } catch { /* list is optional */ }
     },
     useTestCup: () => run('model', async () => { get().setAuto(true); await adoptModel(await api.testCup()) }),
-    openRecent: (name) => guardSwap(() => run('model', async () => { get().setAuto(false); await adoptModel(await api.openModel(name, get().up)) })),
-    upload: (f, up, auto = false) => guardSwap(() => run('model', async () => {
-      get().setAuto(auto)
+    openRecent: (name) => guardSwap(() => run('model', async () => { await adoptModel(await api.openModel(name, get().up)) })),
+    upload: (f, up) => guardSwap(() => run('model', async () => {
       if (up) set({ up })
       await adoptModel(await api.upload(f, up ?? get().up))
       get().refreshRecent()

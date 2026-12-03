@@ -1,7 +1,7 @@
 // The header, Carbon's UI shell: the name, the three places (Sculpt, Present, Research), then Atlas,
 // theme and help.
 import { Header, HeaderGlobalAction, HeaderGlobalBar, HeaderMenuItem, HeaderName, HeaderNavigation } from '@carbon/react'
-import { Asleep, BrightnessContrast, Help, Light } from '@carbon/react/icons'
+import { Add, Asleep, BrightnessContrast, Help, Light } from '@carbon/react/icons'
 import { TABS, useShell } from '../shell'
 import { useStore } from '../store'
 
@@ -26,6 +26,8 @@ export function AppHeader() {
   const setTab = useShell((s) => s.setTab)
   const themePref = useStore((s) => s.themePref)
   const setTheme = useStore((s) => s.setTheme)
+  const hasModel = useStore((s) => !!s.model)
+  const newWorkspace = useStore((s) => s.newWorkspace)
   // the name opens Home (the entry page); the model and everything made from it stay as they are
   const home = () => { setTab('lab'); useShell.getState().setHome(true) }
   return (
@@ -37,6 +39,10 @@ export function AppHeader() {
         ))}
       </HeaderNavigation>
       <HeaderGlobalBar>
+        <button type="button" className="cq-atlas cq-new" disabled={!hasModel} onClick={() => { setTab('lab'); useShell.getState().setHome(false); newWorkspace() }}
+          data-tip="New Workspace" data-tip-desc="Close the model and clear its grid, result and mesh. Settings are kept." data-tip-side="bottom">
+          <Add size={16} /> New
+        </button>
         <Atlas />
         <HeaderGlobalAction aria-label={`Theme: ${themePref === 'system' ? 'Auto' : themePref === 'light' ? 'Light' : 'Dark'}`} tooltipAlignment="end" onClick={() => setTheme(NEXT[themePref])}>
           {themePref === 'system' ? <BrightnessContrast size={20} /> : themePref === 'light' ? <Light size={20} /> : <Asleep size={20} />}
