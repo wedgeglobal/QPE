@@ -46,7 +46,7 @@ const Q_WHY: Record<string, (v: never) => string> = {
   style: (v: string) => `Gate style ${v}`, axes: (v: number[]) => `Blur axes ${v.map((a) => 'xyz'[a]).join('')}`, shots: (v: number | null) => v ? `${v} shots` : 'Exact (no shots)',
   run: (v: string) => `Run ${v}`, tiling: (v: string) => `Tiling · ${v}`, k: (v: number) => `${v} nations`, turns: (v: number) => `${v} turns`,
   spread: (v: number) => `Growth reach ${v}%`, grooves: (v: boolean) => v ? 'Carve border grooves' : 'Flush borders',
-  source: (v: string) => v === 'qrng' ? 'Random numbers from Atlas' : 'Random numbers from this machine',
+  source: (v: string) => v === 'qrng' ? 'Random numbers from the Atlas API' : 'Random numbers from the simulator',
   device: (v: string) => v === 'qpu' ? 'Measured on a real chip' : 'Measured on the simulator',
   mode: (v: string) => `Switched to ${({ gaussian: 'Gaussian', emulator: 'Emulation', atlas: 'Atlas', nations: 'Evolve', subdivide: 'Subdivide' } as Record<string, string>)[v] ?? v}`,
   subK: (v: number) => `${v} regions`, generations: (v: number) => `${v} generations`, cells: (v: number) => `Cage ${v} cells across`, amount: (v: number) => `Extrusion ${v.toFixed(2)}`,

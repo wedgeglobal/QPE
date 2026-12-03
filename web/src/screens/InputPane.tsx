@@ -158,8 +158,8 @@ function QubitBars() {
 const MODES = [{ value: 'gaussian', label: 'Gauss' }, { value: 'emulator', label: 'Emulate' }, { value: 'atlas', label: 'Atlas' }, { value: 'nations', label: 'Evolve' }]
 const MODE_HELP = {
   gaussian: 'A plain blur, to check the pipeline.',
-  emulator: 'Quantum Blur Core, approximated locally. Live.',
-  atlas: 'Runs on Atlas blur-core-v1. Cached in grids/.',
+  emulator: 'Quantum Blur Core, simulated in the app. Live.',
+  atlas: 'Runs blur-core-v1 through the Atlas API. Cached in grids/.',
   nations: 'Nations, one qubit each, evolve turn by turn. Local.',
   subdivide: 'Subdivision steered by one qubit per region. Local.',
 }
@@ -235,19 +235,19 @@ function EvolveIn() {
           value={q.grooves ? 'grooves' : 'flush'} onChange={(v) => setQ({ grooves: v === 'grooves' })} aria-label="Borders" />
       </Row>
     </Panel>
-    <Panel id="in-q-dice" title="Random numbers" aside={q.source !== 'qrng' ? 'this machine' : q.device === 'qpu' ? 'Atlas · real chip' : 'Atlas · simulator'}>
+    <Panel id="in-q-dice" title="Random numbers" aside={q.source !== 'qrng' ? 'Simulator' : q.device === 'qpu' ? 'Atlas API · real chip' : 'Atlas API · simulator'}>
       <Row label="From" tip="Everything random in a history draws on these: how the model is split into nations, which question each is asked, what each measurement gives.">
-        <Segmented size="s" options={[{ value: 'local', label: 'This machine' }, { value: 'qrng', label: 'Atlas' }]}
+        <Segmented size="s" options={[{ value: 'local', label: 'Simulator' }, { value: 'qrng', label: 'Atlas API' }]}
           value={q.source} onChange={(v) => setQ({ source: v as 'local' | 'qrng' })} aria-label="Random numbers from" />
       </Row>
       {q.source === 'qrng' ? (
         <>
           <Row label="Measured on" tip="The simulator returns pseudo-random bytes, which the engine grades as a baseline. A real chip is an IBM quantum processor reached through Moth's account.">
-            <Segmented size="s" options={[{ value: 'emu', label: 'Simulator' }, { value: 'qpu', label: 'Real chip' }]}
+            <Segmented size="s" options={[{ value: 'emu', label: 'Atlas simulator' }, { value: 'qpu', label: 'Real chip' }]}
               value={q.device} onChange={(v) => setQ({ device: v as 'emu' | 'qpu' })} aria-label="Measured on" />
           </Row>
           <Note>
-            Run on Atlas asks the comet-qrng-v1 engine for a pool of random bytes: one job, 5 credits
+            Run on Atlas API asks the comet-qrng-v1 engine for a pool of random bytes: one job, 5 credits
             {q.device === 'qpu' ? ', about 5 seconds of processor time and two minutes in all.' : '.'} Once the bytes are here, changing a setting
             evolves from the same bytes again and asks nothing more.
           </Note>

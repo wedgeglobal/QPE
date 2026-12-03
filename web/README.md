@@ -25,8 +25,8 @@ button.
 The Carbon shell is in `src/carbon/` (`shell.css` for the parts Carbon has no component for).
 Some sections below describe the earlier Lab layout, which the Visual tab still uses.
 
-Evolve's random numbers come from this machine (seeded by the run name) or from Atlas: under
-*Random numbers*, *Atlas* makes the step's action **Run on Atlas**, which asks the comet-qrng-v1
+Evolve's random numbers come from the simulator (seeded by the run name) or from the Atlas API: under
+*Random numbers*, *Atlas API* makes the step's action **Run on Atlas API**, which asks the comet-qrng-v1
 engine for a pool of random bytes (one job, on the simulator or a real chip). Once the bytes are on
 this computer, changing a setting evolves from the same bytes again without asking; Properties ·
 Evolve result says where they came from. Details in the top-level README.

@@ -164,7 +164,7 @@ const PAGES: Page[] = [
         ]} />
 
         <H id="ter-try">Try it</H>
-        <P>In Design, voxelise a model, open Transform and choose Evolve. Run it with This computer, then play the turns in the Result panel. Use New Variation for another history from the same settings.</P>
+        <P>In Create, voxelise a model, open Transform and choose Evolve. Run it with Simulator, then play the turns in the Result panel. Use New Variation for another history from the same settings.</P>
 
         <H id="ter-limits">Limits</H>
         <P>Every turn works over a box round the model with room to grow, so the cost follows the size of that box and not the grid: a small model can run at 256³, and a model that fills a fine grid is refused above 6 million cells. With a pseudo-random stream under the same rules the forms look much the same; what the quantum run adds is the record of where each decision came from.</P>
@@ -259,11 +259,11 @@ const PAGES: Page[] = [
           ['Decay', 'How much smaller each generation’s movement is than the one before.'],
           ['Entanglement', 'How strongly neighbouring regions are linked.'],
           ['Blend', 'How soft the borders between regions are. 0 keeps a hard line.'],
-          ['Random numbers from', 'This computer (seeded by the run name) or measured on Atlas.'],
+          ['Random numbers from', 'Simulator (seeded by the run name) or measured through the Atlas API.'],
         ]} />
 
         <H id="sub-try">Try it</H>
-        <P>In Design, voxelise a model, open Transform and choose Subdivide. Start with 3 generations and 6 regions. Use New Variation for another outcome from the same settings. The Result panel plays the generations one by one.</P>
+        <P>In Create, voxelise a model, open Transform and choose Subdivide. Start with 3 generations and 6 regions. Use New Variation for another outcome from the same settings. The Result panel plays the generations one by one.</P>
 
         <H id="sub-limits">Limits</H>
         <P>The result returns to the voxel grid, so detail finer than a cell is lost there. Subdivide works up to 128³, at most 6 generations and 12 regions, and stops splitting at 400,000 faces.</P>
@@ -333,7 +333,7 @@ const PAGES: Page[] = [
         ]} />
 
         <H id="mat-try">Try it</H>
-        <P>In Design, open Model, choose Open File and pick an asset pack .zip. A Material panel appears under Model with the maps it found and a switch to show the colour. Run any transform, build the mesh, and in Export tick Material colour with OBJ, GLB or PLY.</P>
+        <P>In Create, open Model, choose Open File and pick an asset pack .zip. A Material panel appears under Model with the maps it found and a switch to show the colour. Run any transform, build the mesh, and in Export tick Material colour with OBJ, GLB or PLY.</P>
 
         <H id="mat-limits">Limits</H>
         <P>The colour is one value per cell, so it is as coarse as the grid. A finer grid gives finer colour. It is saved as vertex colours, not as a new texture, and STL holds no colour at all. A pack needs a base colour map and a mesh with UVs; without them the form stays plain.</P>

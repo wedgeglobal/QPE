@@ -8,7 +8,7 @@ import type { HudCtx } from './types'
 import './sheet.css'
 
 const fmt = (n: number) => n.toLocaleString('en-US')
-const METHOD: Record<string, string> = { gaussian: 'Gaussian blur', emulator: 'Quantum blur · this computer', atlas: 'Quantum blur · Atlas', nations: 'Evolve', subdivide: 'Subdivide' }
+const METHOD: Record<string, string> = { gaussian: 'Gaussian blur', emulator: 'Quantum blur · Simulator', atlas: 'Quantum blur · Atlas API', nations: 'Evolve', subdivide: 'Subdivide' }
 const AX = ['X', 'Y', 'Z']
 
 type Row = [string, ReactNode]

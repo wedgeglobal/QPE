@@ -33,15 +33,15 @@ export function RunBar({ step = 'quantum', inline }: { step?: RunStep; inline?: 
       : running ? (waiting ? `Atlas · random numbers · ${waiting}` : `Atlas · ${job.tiles_done} of ${job.tiles_total} tiles`)
       : qBusy ? (evolve ? 'Evolving…' : 'Processing…')
       : stale.proc ? 'Settings changed since the last run.'
-      : atlas ? (!key?.set ? 'Needs an Atlas API key.' : proc?.mode === 'atlas' ? (proc.cached ? 'Result read from the cache.' : 'Result from Atlas.') : 'Not run on Atlas yet.')
+      : atlas ? (!key?.set ? 'Needs an Atlas API key.' : proc?.mode === 'atlas' ? (proc.cached ? 'Result read from the cache.' : 'Result from Atlas.') : 'Not run through the Atlas API yet.')
       : dice ? (!key?.set ? 'Needs an Atlas API key.' : ev.history && chip ? `Turn ${ev.turn} of ${ev.turns} · random numbers from ${chip}`
         : st.pool ? 'Not evolved from the bytes with these settings yet.' : 'Not run yet. Run asks Atlas for the random numbers.')
       : evolve ? (ev.history ? `Turn ${ev.turn} of ${ev.turns}` : 'Not evolved yet.')
       : proc ? (auto ? 'Runs again as you change a setting.' : 'Done.') : 'Not run yet.'
     action = (atlas || dice) && !key?.set
       ? { t: 'Set API key', tip: 'Atlas API key', desc: 'Paste the key from your Moth account. It stays on this computer.', go: () => useStore.setState({ keyOpen: true }) }
-      : { t: running ? 'Running…' : atlas ? (proc?.mode === 'atlas' ? 'Run on Atlas again' : 'Run on Atlas') : dice ? (st.pool ? 'Run on Atlas again' : 'Run on Atlas') : evolve ? 'Run Evolve' : 'Run',
-          tip: atlas || dice ? 'Run on Atlas' : evolve ? 'Run Evolve' : 'Run',
+      : { t: running ? 'Running…' : atlas ? (proc?.mode === 'atlas' ? 'Run on Atlas API Again' : 'Run on Atlas API') : dice ? (st.pool ? 'Run on Atlas API Again' : 'Run on Atlas API') : evolve ? 'Run Evolve' : 'Run',
+          tip: atlas || dice ? 'Run on Atlas API' : evolve ? 'Run Evolve' : 'Run',
           desc: atlas ? 'Submit the grid to Atlas blur-core-v1. Large grids go as several tiles; results are cached.'
             : dice ? `Ask Atlas's comet-qrng-v1 (${q.device === 'qpu' ? 'a real chip' : 'the simulator'}) for a new pool of random bytes, one job and 5 credits, and evolve the nations from them.`
             : evolve ? 'Evolve the nations from the start with these settings.' : 'Compute the quantum step with these settings.',
