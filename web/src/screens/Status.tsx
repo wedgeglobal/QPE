@@ -14,16 +14,20 @@ type Act = { id: string; t: string; busy: boolean; tone: 'busy' | 'wait' | 'idle
 function activity(s: ReturnType<typeof useStore.getState>, p: ReturnType<typeof usePresent.getState>, now: number): Act {
   const { busy, job, q, evolve: ev, auto, stale, model, grid, proc, report } = s
   const evolve = hasHistory(q.mode)
+  // the method by its own name: Blur, Evolve or Subdivide
+  const sub = q.mode === 'subdivide'
+  const method = sub ? 'Subdivide' : q.mode === 'nations' ? 'Evolve' : 'Blur'
+  const unit = sub ? 'generation' : 'turn'
   if (p.recording) return { id: 'rec', t: 'Recording the view', busy: true, tone: 'busy' }
   if (busy.model) return { id: 'model', t: 'Opening the model', busy: true, tone: 'busy' }
   if (busy.vox) return { id: 'vox', t: `Voxelising ${s.vox.n}³`, busy: true, tone: 'busy' }
-  if (job?.status === 'running' && job.kind === 'qrng') return { id: 'atlas', t: job.atlas_status === 'evolving' ? "Evolving from Atlas's random numbers" : `Waiting for random numbers from Atlas · ${job.atlas_status}`, busy: true, tone: 'busy', share: null }
+  if (job?.status === 'running' && job.kind === 'qrng') return { id: 'atlas', t: job.atlas_status === 'evolving' ? `${sub ? 'Subdividing' : 'Evolving'} from Atlas's random numbers` : `Waiting for random numbers from Atlas · ${job.atlas_status}`, busy: true, tone: 'busy', share: null }
   if (job?.status === 'running') return { id: 'atlas', t: `Running on Atlas · tile ${job.tiles_done} of ${job.tiles_total}`, busy: true, tone: 'busy', share: job.tiles_total ? job.tiles_done / job.tiles_total : null }
-  if (busy.proc || busy.evolve) return { id: 'proc', t: evolve ? `Evolving ${q.k} nations over ${q.turns} turns` : `Running the ${q.mode === 'emulator' ? 'emulation' : q.mode === 'gaussian' ? 'Gaussian blur' : 'quantum step'}`, busy: true, tone: 'busy' }
-  if (ev.loading) return { id: 'turns', t: 'Loading the Evolve turns', busy: true, tone: 'busy' }
+  if (busy.proc || busy.evolve) return { id: 'proc', t: sub ? `Subdividing ${q.subK} regions over ${q.generations} generations` : evolve ? `Evolving ${q.k} nations over ${q.turns} turns` : q.mode === 'gaussian' ? 'Running the Gaussian blur' : `Running Blur on ${q.mode === 'atlas' ? 'the Atlas API' : 'the simulator'}`, busy: true, tone: 'busy' }
+  if (ev.loading) return { id: 'turns', t: `Loading the ${method} ${unit}s`, busy: true, tone: 'busy' }
   if (busy.mesh) return { id: 'mesh', t: `Building the mesh at level ${s.m.level.toFixed(2)}`, busy: true, tone: 'busy' }
   if (busy.export) return { id: 'export', t: 'Exporting the STL', busy: true, tone: 'busy' }
-  if (ev.playing) return { id: 'play', t: `Playing turn ${ev.turn} of ${ev.turns}`, busy: true, tone: 'busy', share: ev.turns ? ev.turn / ev.turns : null }
+  if (ev.playing) return { id: 'play', t: `Playing ${unit} ${ev.turn} of ${ev.turns}`, busy: true, tone: 'busy', share: ev.turns ? ev.turn / ev.turns : null }
   if (p.playing) {
     const len = passLength(p.stageReel, p.cycles), t = clockOf(p, now)
     return { id: 'anim', t: `Animation playing${len ? ` · ${(t % len).toFixed(0)} of ${len.toFixed(0)} s` : ''}`, busy: true, tone: 'busy', share: len ? (t % len) / len : null }
@@ -31,8 +35,8 @@ function activity(s: ReturnType<typeof useStore.getState>, p: ReturnType<typeof 
   if (!model) return { id: 'w0', t: 'Waiting · start with a template or open a model', busy: false, tone: 'wait' }
   if (!grid) return { id: 'w1', t: auto ? 'Waiting for the grid' : 'Waiting · voxelise the model', busy: false, tone: 'wait' }
   if (stale.vox) return { id: 'w2', t: 'Waiting · settings changed: voxelise again', busy: false, tone: 'wait' }
-  if (!proc) return { id: 'w3', t: q.mode === 'atlas' ? 'Waiting · run on Atlas API' : `Waiting · run ${evolve ? 'Evolve' : 'the quantum step'}`, busy: false, tone: 'wait' }
-  if (stale.proc) return { id: 'w4', t: `Waiting · settings changed: run ${evolve ? 'Evolve' : 'the quantum step'} again`, busy: false, tone: 'wait' }
+  if (!proc) return { id: 'w3', t: q.mode === 'atlas' ? 'Waiting · run on Atlas API' : `Waiting · run ${method}`, busy: false, tone: 'wait' }
+  if (stale.proc) return { id: 'w4', t: `Waiting · settings changed: run ${method} again`, busy: false, tone: 'wait' }
   if (!report) return { id: 'w5', t: 'Waiting · build the mesh', busy: false, tone: 'wait' }
   if (stale.mesh) return { id: 'w6', t: 'Waiting · settings changed: build the mesh again', busy: false, tone: 'wait' }
   return { id: 'ready', t: 'Ready', busy: false, tone: 'idle' }
