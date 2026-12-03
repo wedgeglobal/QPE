@@ -57,9 +57,9 @@ export function TopBar() {
   return (
     <header className="top">
       <button className="top__brand" onClick={() => setTab('lab')}
-        data-tip="Back to the start" data-tip-desc="The start page: what Quantum Designer is, and the ways in.">
+        data-tip="Back to the start" data-tip-desc="The start page: what Quantum OS is, and the ways in.">
         <Mark size={18} />
-        <span className="top__name">Quantum Designer</span>
+        <span className="top__name">Quantum OS</span>
       </button>
       <Tabs />
       <div className="top__actions">

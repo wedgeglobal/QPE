@@ -1,4 +1,4 @@
-"""Model ⇄ voxel grid: every step of the Quantum Designer pipeline except the quantum one.
+"""Model ⇄ voxel grid: every step of the Quantum OS pipeline except the quantum one.
 
 Coordinates: grid[x, y, z], with the cup's mouth towards +Z. Grid coordinates mean voxel index space:
 the centre of voxel (i, j, k) is the point (i, j, k), and every preview is drawn in this space.

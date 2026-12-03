@@ -1,6 +1,6 @@
-# Quantum Sculptor — interface
+# Quantum OS — interface
 
-The design layer for Quantum Sculptor: the Quicksilver component library and its
+The design layer for Quantum OS: the Quicksilver component library and its
 screens (design handoff in `../docs/design/`), built in React + TypeScript + three.js on top of
 the Flask service in `../app/`. The research pipeline (voxelising, Quantum Blur Core, level sets,
 Evolve) lives in `../app/` and is documented in the top-level `README.md`; this folder only talks to
@@ -19,7 +19,7 @@ It is laid out as an app with two tabs:
 
 Lab opens on its default layout (Properties · Compose · Presets · Default): readouts down the sides,
 the steps on top, the run underneath; the pieces scale with the room the panels leave. The title in
-the top bar opens the start page: what Quantum Sculptor is, how a model goes through it, and the ways
+the top bar opens the start page: what Quantum OS is, how a model goes through it, and the ways
 in (with a model open it asks first, and offers to export the mesh).
 Start from a built-in shape (the test cup, a sphere, cube, pyramid, cylinder, cone or torus) or
 import your own model. Each step's action sits at the foot of Parameters: Voxelise, Run (Run on Atlas

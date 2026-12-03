@@ -63,7 +63,7 @@ type PageId = 'home' | 'essay' | 'territory' | 'blur' | 'subdivide' | 'material'
 interface Page { id: PageId; slug: string; group: string; t: string; lead: string; date: string; tag?: string; anchors?: { id: string; t: string }[]; body: (go: (p: PageId) => void) => ReactNode }
 
 const LOG: { date: string; t: string; d: string; to: PageId }[] = [
-  { date: '3 December 2026', t: 'Quantum Designer', d: 'A new name: a 3D design workspace where each transform is an engine. Quantum Territory gets its own chapter.', to: 'territory' },
+  { date: '3 December 2026', t: 'Quantum OS', d: 'A new name: a 3D design workspace where each transform is an engine. Quantum Territory gets its own chapter.', to: 'territory' },
   { date: '2 December 2026', t: 'Quantum Material, in Beta', d: 'An asset pack’s base colour and ambient occlusion are baked into the cells and carried through the transform.', to: 'material' },
   { date: '2 December 2026', t: 'Asset packs and more formats', d: 'FBX, GLB, glTF and USDZ open directly. A .zip from Fab or Quixel is unpacked into its mesh and maps.', to: 'import' },
   { date: '2 December 2026', t: 'Quantum Agent, planned', d: 'A place on the roadmap: the whole pipeline as tools an AI agent can run, one piece or a batch.', to: 'agent' },

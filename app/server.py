@@ -1,4 +1,4 @@
-"""The local Quantum Designer app: a Flask service that listens only on 127.0.0.1, plus the interface in static/.
+"""The local Quantum OS app: a Flask service that listens only on 127.0.0.1, plus the interface in static/.
 
 All state is in memory (a single-user prototype): model → voxel grid → processed grid.
 Each change invalidates the results after it, and the *_id counters let the interface drop stale responses.
@@ -1616,7 +1616,7 @@ def state():
 
 @app.get("/")
 def index():
-    # the Quantum Designer interface (web/, built into static/studio/); without a build, the original interface
+    # the Quantum OS interface (web/, built into static/studio/); without a build, the original interface
     if (STATIC / "studio" / "index.html").exists():
         return send_from_directory(STATIC / "studio", "index.html")
     return send_from_directory(STATIC, "index.html")
@@ -1651,7 +1651,7 @@ def studio_fonts(name):
 
 def main():
     global HOME, ATLAS_BASE, INPUT, GRIDS, OUTPUT
-    p = argparse.ArgumentParser(description="Quantum Designer")
+    p = argparse.ArgumentParser(description="Quantum OS")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--open", action="store_true", help="open the browser after starting")
     p.add_argument("--home", help="folder that holds the API key (default ~/.quantum-sculpting)")
@@ -1668,7 +1668,7 @@ def main():
     for d in (INPUT, GRIDS, OUTPUT):
         d.mkdir(parents=True, exist_ok=True)
     url = f"http://127.0.0.1:{args.port}"
-    print(f"Quantum Designer is running at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Quantum OS is running at {url}  (Ctrl+C to stop)", flush=True)
     if args.open:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     app.run(host="127.0.0.1", port=args.port, threaded=True, debug=False)

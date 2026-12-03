@@ -1,8 +1,8 @@
-# Quantum Sculptor
+# Quantum OS
 
 ![A sculpture carved by quantum measurement, standing among the racks of a quantum computer](docs/images/hero.jpg)
 
-**What does a sculpture become when nobody makes its cuts?** Quantum Sculptor hands those decisions to
+**What does a sculpture become when nobody makes its cuts?** Quantum OS hands those decisions to
 quantum processes. A 3D model is turned into a grid of voxels, the grid passes through a quantum
 circuit, and a printable form is cut from what comes out.
 

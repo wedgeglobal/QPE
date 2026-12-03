@@ -1,4 +1,4 @@
-// The start page, the whole window: what Quantum Designer is, how a model goes through it, and the ways
+// The start page, the whole window: what Quantum OS is, how a model goes through it, and the ways
 // in (a built-in shape, your own model, a recent file). Shown whenever no model is open; the title in
 // the top bar brings it back.
 import { useRef, useState } from 'react'
@@ -30,7 +30,7 @@ export function Home() {
           <svg className="home__mark" width="88" height="88" viewBox={`0 0 ${MARK_N} ${MARK_N}`} aria-hidden>
             {MARK_DOTS.map(([x, y, r]) => <circle key={`${x}.${y}`} cx={x + 0.5} cy={y + 0.5} r={r} fill="var(--qs-ink)" />)}
           </svg>
-          <h1 className="home__title">{over ? 'Release to open the model' : 'Quantum Designer'}</h1>
+          <h1 className="home__title">{over ? 'Release to open the model' : 'Quantum OS'}</h1>
           <p className="home__lead">Sculpting with quantum processes. A model is voxelised, its grid passes through a quantum circuit, and a printable form is cut from what comes out.</p>
 
           <div className="home__start">

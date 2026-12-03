@@ -342,7 +342,7 @@ export function Start() {
       <section className="cq-start__main">
         <div className="cq-start__hero">
           <div className="cq-start__copy">
-            <h1 className="cq-start__t">Design with quantum measurement.</h1>
+            <h1 className="cq-start__t">Co-create with uncertainty.</h1>
             <p className="cq-start__p">A qubit holds the odds of 0 and 1 until it is measured. Here each measurement shapes a 3D form: pick a model, choose an engine, and keep the history it leaves.</p>
           </div>
           <Qubit />
