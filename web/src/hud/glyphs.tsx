@@ -5,6 +5,7 @@
 // (pick a qubit) and the pulse schedule with its playhead, which keep their own state and change nothing.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, PointerEvent as RPointerEvent, ReactNode } from 'react'
+import { useStore } from '../store'
 import type { GridInfo } from '../api'
 import type { HudCtx, Vec3 } from './types'
 import { Count } from './Num'
@@ -577,6 +578,42 @@ export function BlurSettings({ ctx }: { ctx: HudCtx }) {
             {STYLES.map((t) => <span key={t} className={'qg-pill' + (t === st ? ' qg-pill--done' : '')}>{t}</span>)}
           </span>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Subdivide as it is set: generations, extrusion and regions, then how the folds are drawn. */
+export function SubdivSettings() {
+  const q = useStore((s) => s.q)
+  return (
+    <div className="qg">
+      <Head t="Subdivide settings" note={<><Num c={3}>{q.generations}</Num> <Word c={3}>generations</Word> <Num c={3}>{q.subK}</Num> <Word c={3}>regions</Word></>} />
+      <div className="qg-set">
+        <Ruler k="Extrusion" v={q.amount} />
+        <Ruler k="Interpolation" v={q.interp} />
+        <Ruler k="Decay" v={q.decay} />
+        <Ruler k="Entanglement" v={q.entangle} />
+        <Ruler k="Blend" v={q.blend} />
+      </div>
+    </div>
+  )
+}
+
+/** What a Subdivide run made: faces from the cage to the last generation, and the cells it grew and carved. */
+export function SubdivResult({ ctx }: { ctx: HudCtx }) {
+  const s = ctx.proc?.mode === 'subdivide' ? ctx.proc.subdiv : null
+  if (!s) return <div className="qg"><Head t="Subdivide" note={<Word c={3}>not run yet</Word>} /></div>
+  const rows: [string, string][] = [
+    ['Regions', String(s.k)], ['Generations', String(s.generations)], ['Cage faces', s.cage_faces.toLocaleString()],
+    ['Faces', s.faces.toLocaleString()], ['Cells grown', s.grown.toLocaleString()], ['Cells carved', s.carved.toLocaleString()],
+  ]
+  const growth = s.cage_faces ? s.faces / s.cage_faces : 0
+  return (
+    <div className="qg">
+      <Head t="Subdivide" v={growth ? `×${growth.toFixed(0)}` : undefined} note={<Word c={3}>faces per cage face</Word>} />
+      <div className="qg-set">
+        {rows.map(([k, v]) => <div key={k} className="qg-set__k"><Word>{k}</Word><span className="qg-m11">{v}</span></div>)}
       </div>
     </div>
   )

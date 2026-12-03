@@ -574,7 +574,7 @@ function LevelsBlk() {
   const bins = useMemo(() => (p ? histogram(p, 40) : []), [p])
   const [ref, w] = useWidth()
   const [drag, setDrag] = useState(false)
-  if (!p) return <Blk id="q-levels" label="Levels"><Empty>Run Transform to see the densities against the mesh level.</Empty></Blk>
+  if (!p) return <Blk id="q-levels" label="Levels"><Empty>Run Modify to see the densities against the mesh level.</Empty></Blk>
   const n = bins.length, H = 64, bw = w / n
   const total = Math.max(1, bins.reduce((a, b) => a + b, 0))
   const peak = Math.sqrt(Math.max(1, ...bins))

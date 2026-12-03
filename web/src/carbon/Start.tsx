@@ -356,7 +356,7 @@ const STEPS: { t: string; d: string; art: ReactNode }[] = [
     art: <><circle {...P} cx="24" cy="24" r="17" /><ellipse {...P} className="cq-art__spin" cx="24" cy="24" rx="17" ry="6" /><ellipse {...P} className="cq-art__spin cq-art__spin--b" cx="24" cy="24" rx="6" ry="17" strokeDasharray="2 3" /></> },
   { t: 'Voxelise', d: 'Grid of cells.',
     art: <>{GRID.map(([x, y], i) => <circle key={i} className={inDisk(x, y) ? 'cq-art__cell' : 'cq-art__void'} cx={x} cy={y} r={inDisk(x, y) ? 1.8 : 0.7} fill="currentColor" style={{ transitionDelay: `${(x + y) * 6}ms` }} />)}</> },
-  { t: 'Transform', d: 'Change the form.',
+  { t: 'Modify', d: 'Change the form.',
     art: <>{GRID.map(([x, y], i) => { const d = Math.hypot(x - 24, y - 24); return <circle key={i} className="cq-art__wave" cx={x} cy={y} r={Math.max(0.5, 2.6 - d / 9)} fill="currentColor" style={{ animationDelay: `${d * 28}ms` }} /> })}</> },
   { t: 'Mesh', d: 'Printable surface.',
     art: <><path {...P} className="cq-art__draw" pathLength={1} d="M24 6c8 0 15 5 17 12s-2 15-9 20-17 4-22-3-5-17 1-23 8-6 13-6z" /><path {...P} strokeDasharray="2 3" d="M24 6L12 38M24 6l17 12M41 18L12 38M41 18l-9 20M7 22l25 16M7 22l17-16" /></> },

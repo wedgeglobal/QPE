@@ -51,6 +51,7 @@ export type Family =
   | 'numbers'    // number controls N1–N6: drum, odometer, pull rod, detent slide, gate, dual scale
   | 'viewcam'    // trackball, view camera from the top and from the side
   // Evolve (app/nations.py)
+  | 'subdivide'  // Subdivide as it is set, and what the run made
   | 'evolve'     // nations roster, territory over the history, chronicle, relations, record
   // Infographics (hud/charts.tsx)
   | 'charts'     // the Quantum properties, animated: circuit, register, qubit bars, density bars, figures

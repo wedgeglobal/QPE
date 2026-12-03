@@ -7,7 +7,7 @@ Design System (`@carbon/react`), on top of the Flask service in `../app/`. The p
 
 It is laid out as an app with three tabs:
 
-- **Create** is the workflow. Five steps in the left panel (Model, Voxelise, Transform, Mesh,
+- **Create** is the workflow. Five steps in the left panel (Model, Voxelise, Modify, Mesh,
   Export), the viewport in the middle, and Properties with the step's results on the right. The
   drawer under the viewport holds the runtime log, the Evolve log and the Atlas jobs, with the
   status on its row.

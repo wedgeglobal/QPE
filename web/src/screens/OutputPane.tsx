@@ -198,6 +198,14 @@ export function SliceOut() {
   // only a new grid size re-centres the slice; the index itself is read, not watched
   const fitSlice = useEffectEvent(() => { if (slice.index > n - 1) st.setSlice({ index: Math.floor(n / 2) }) })
   useEffect(() => { fitSlice() }, [n])
+  // a new grid whose form does not reach the layer on show (a low form, cut at the middle of the grid):
+  // move the cut to the middle of the form, so the section is not empty
+  const formBox = st.grid?.box
+  const intoForm = useEffectEvent(() => {
+    const r = formBox?.[{ x: 0, y: 1, z: 2 }[slice.axis]]
+    if (r && (slice.index < r[0] || slice.index >= r[1])) st.setSlice({ index: Math.floor((r[0] + r[1] - 1) / 2) })
+  })
+  useEffect(() => { intoForm() }, [st.grid?.grid_id, slice.axis])
   const nationsOn = hasHistory(st.proc?.mode)
   const scanning = view === 'scan'
   const canScan = !!procData && !!gridData
@@ -272,7 +280,7 @@ export function QuantumOut() {
   const legend = useStore((s) => s.hud.legend)
   const setHud = useStore((s) => s.setHud)
   const bins = useMemo(() => (procData ? histogram(procData, 48) : new Array(48).fill(0)), [procData])
-  if (!proc) return <Blk id="out-quantum" label="Blur result"><Empty>Run Transform to see the result.</Empty></Blk>
+  if (!proc) return <Blk id="out-quantum" label="Blur result"><Empty>Run Modify to see the result.</Empty></Blk>
   const src = proc.mode === 'atlas' ? (proc.cached ? 'Atlas · cache' : 'Atlas') : proc.mode === 'emulator' ? 'emulation' : 'gaussian'
   const nat = proc.mode === 'nations' ? proc.nations : undefined
   const sub = proc.mode === 'subdivide' ? proc.subdiv : undefined

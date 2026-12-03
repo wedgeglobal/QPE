@@ -5,7 +5,7 @@ import { create } from 'zustand'
 export type Tab = 'lab' | 'present' | 'research'
 export type DrawerTab = 'runtime' | 'evlog' | 'atlas'
 export const TABS: { id: Tab; t: string; d: string; key: string }[] = [
-  { id: 'lab', t: 'Create', d: 'Make the form in five steps: model, voxels, transform, mesh, export.', key: '1' },
+  { id: 'lab', t: 'Create', d: 'Make the form in five steps: model, voxels, modify, mesh, export.', key: '1' },
   { id: 'present', t: 'Visual', d: 'Compose the view over the result, animate it and capture images and video.', key: '2' },
   { id: 'research', t: 'Research', d: 'The research behind the project.', key: '3' },
 ]

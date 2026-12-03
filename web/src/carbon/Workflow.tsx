@@ -1,5 +1,5 @@
 // Sculpt · the workflow. Five steps down the left, always in view and in order: Model, Voxelise,
-// Transform, Mesh, Export. One step is open at a time; a finished step folds to one line that says
+// Modify, Mesh, Export. One step is open at a time; a finished step folds to one line that says
 // what it holds. Each open step ends in one primary button: run the step when it is missing or out of
 // date, otherwise go on to the next. The view in the middle shows the step that is open.
 import { useRef, useState, type ReactNode } from 'react'
@@ -78,7 +78,7 @@ export function Workflow() {
   // ── the action of each step ──
   const voxAct: Action = !grid || stale.vox
     ? { label: grid ? 'Voxelise' : 'Voxelise', icon: Play, go: () => { st.voxelize() }, disabled: !!st.busy.vox }
-    : { label: 'Next: Transform', go: () => go('transform') }
+    : { label: 'Next: Modify', go: () => go('transform') }
 
   let qAct: Action, qSecond: Action | null = null
   const submit = () => { st.process({ submit: true }) }
@@ -114,11 +114,11 @@ export function Workflow() {
           busy={st.busy.vox ? 'Voxelising' : null} stale={stale.vox} summary={grid ? `${grid.n}³ · ${fmtInt(grid.solid)} cells` : undefined} action={voxAct}>
           <VoxStep />
         </Step>
-        <Step no={3} title="Transform" tip="Reshape the grid with a quantum process: Blur, Evolve or Subdivide." open={open === 'transform'} onOpen={() => go('transform')} state={!grid ? 'locked' : proc ? 'done' : 'todo'} lockedBy="Voxelise first"
+        <Step no={3} title="Modify" tip="Reshape the grid with a quantum process: Blur, Evolve or Subdivide." open={open === 'transform'} onOpen={() => go('transform')} state={!grid ? 'locked' : proc ? 'done' : 'todo'} lockedBy="Voxelise first"
           busy={qBusyText} stale={stale.proc} summary={qSummary} action={qAct} second={qSecond}>
           <TransformStep needsKey={needsKey} />
         </Step>
-        <Step no={4} title="Mesh" tip="Cut a printable surface from the result." open={open === 'mesh'} onOpen={() => go('mesh')} state={!proc ? 'locked' : report ? 'done' : 'todo'} lockedBy="Run a transform first"
+        <Step no={4} title="Mesh" tip="Cut a printable surface from the result." open={open === 'mesh'} onOpen={() => go('mesh')} state={!proc ? 'locked' : report ? 'done' : 'todo'} lockedBy="Run Modify first"
           busy={st.busy.mesh ? 'Meshing' : null} stale={stale.mesh} summary={report ? `${fmtInt(report.faces)} faces · ${report.watertight ? 'watertight' : 'open'}` : undefined} action={meshAct}>
           <MeshStep />
         </Step>
