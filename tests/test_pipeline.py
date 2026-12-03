@@ -1,6 +1,6 @@
-"""本地流程的检查：测试杯子 → 体素化 → 模糊 → 转回模型。
+"""Checks for the local pipeline: test cup → voxelise → blur → back to a model.
 
-运行：  python -m unittest discover -s tests -v   （在项目根目录，用 ~/.quantum-sculpting 里的 venv）
+Run:  python -m unittest discover -s tests -v   (in the project root, with the venv in ~/.quantum-sculpting)
 """
 import sys
 import unittest
@@ -32,9 +32,9 @@ class VoxelizeTest(unittest.TestCase):
             self.assertEqual(set(np.unique(grid)), {0.0, 1.0})
             mid = grid[:, :, n // 2]
             c = n // 2
-            self.assertEqual(mid[c, c], 0, f"n={n}: 杯子中心应该是空的")
-            self.assertGreater(mid.sum(), 0, f"n={n}: 中间一层应该有杯壁")
-            self.assertEqual(grid[c, c, 2], 1, f"n={n}: 杯底应该是实心的")
+            self.assertEqual(mid[c, c], 0, f"n={n}: the centre of the cup should be empty")
+            self.assertGreater(mid.sum(), 0, f"n={n}: the middle layer should have cup wall")
+            self.assertEqual(grid[c, c, 2], 1, f"n={n}: the base of the cup should be solid")
             self.assertGreater(scale, 0)
 
     def test_padding_is_empty(self):
@@ -56,18 +56,18 @@ class VoxelizeTest(unittest.TestCase):
         back = pipeline.orient(lying, "+y")
         self.assertAlmostEqual(back.extents[2], 90, delta=0.5)
         grid, _, _ = pipeline.mesh_to_grid(back, n=32)
-        self.assertEqual(grid[16, 16, 2], 1)       # 杯底在下
-        self.assertEqual(grid[16, 16, 20], 0)      # 杯口敞开
+        self.assertEqual(grid[16, 16, 2], 1)       # the base is at the bottom
+        self.assertEqual(grid[16, 16, 20], 0)      # the mouth is open
 
 
 class FillTest(unittest.TestCase):
-    """底部敞开的模型（扫描出来的雕像常见）要能填实，杯子不能被填满。"""
+    """A model open at the bottom (common for scanned statues) must fill solid, and a cup must not be filled up."""
 
     @classmethod
     def setUpClass(cls):
         import trimesh
         dome = trimesh.creation.icosphere(subdivisions=4, radius=30.0)
-        keep = dome.triangles_center[:, 2] > -18            # 切掉底部，留一个敞口
+        keep = dome.triangles_center[:, 2] > -18            # cut off the bottom, leaving an opening
         dome.update_faces(keep)
         dome.remove_unreferenced_vertices()
         cls.dome = dome
@@ -77,23 +77,23 @@ class FillTest(unittest.TestCase):
         shell = pipeline.mesh_to_grid(self.dome, n=32, fill="none")[0].sum()
         holes = pipeline.mesh_to_grid(self.dome, n=32, fill="holes")[0].sum()
         capped, _, _ = pipeline.mesh_to_grid(self.dome, n=32, fill="capped")
-        self.assertLess(holes, shell * 1.05, "敞口的壳用普通填充应该填不进去")
-        self.assertGreater(capped.sum(), shell * 2, "封底之后应该是实心的")
-        self.assertEqual(capped[16, 16, 14], 1, "中心应该被填实")
-        self.assertEqual(capped[:, :, :2].sum(), 0, "垫的板不应该留在留白里")
+        self.assertLess(holes, shell * 1.05, "a plain fill should not get into an open shell")
+        self.assertGreater(capped.sum(), shell * 2, "capped, it should be solid")
+        self.assertEqual(capped[16, 16, 14], 1, "the centre should be filled")
+        self.assertEqual(capped[:, :, :2].sum(), 0, "the plate should not stay in the padding")
 
     def test_capped_fill_copes_with_a_ragged_opening(self):
-        """开口不在一个平面上时，垫一块板封不住；这时改用「四周和头顶都有壳」来判断内部。"""
+        """When the opening is not in one plane a plate cannot close it; the inside is then judged by having shell all round and overhead."""
         x, y, z = np.meshgrid(np.arange(24), np.arange(24), np.arange(24), indexing="ij")
         r = np.sqrt((x - 11.5) ** 2 + (y - 11.5) ** 2 + (z - 4) ** 2)
-        rim = 4 + (x > 12) * 3                               # 一半的边缘高出 3 格
+        rim = 4 + (x > 12) * 3                               # half of the rim is 3 cells higher
         shell = (np.abs(r - 9) < 0.8) & (z >= rim)
         solid = pipeline.fill_capped(shell)
-        self.assertEqual(solid[12, 12, 8], 1, "罩子里面应该填实")
+        self.assertEqual(solid[12, 12, 8], 1, "the inside of the dome should be filled")
         self.assertGreater(solid.sum(), 1.5 * shell.sum())
-        self.assertEqual(solid[12, 12, 20], 0, "罩子上方是空的")
-        self.assertEqual(solid[1, 12, 8], 0, "罩子外面是空的")
-        self.assertEqual(solid[:, :, :4].sum(), 0, "最低一层以下不该有东西")
+        self.assertEqual(solid[12, 12, 20], 0, "above the dome is empty")
+        self.assertEqual(solid[1, 12, 8], 0, "outside the dome is empty")
+        self.assertEqual(solid[:, :, :4].sum(), 0, "nothing should be below the lowest layer")
 
     def test_capped_fill_keeps_a_cup_hollow(self):
         cup = pipeline.make_test_cup()
@@ -161,11 +161,11 @@ class TilingTest(unittest.TestCase):
         out = np.zeros(grid.shape)
         for tile in tiling.split(grid, (4, 4, 4)):
             if tile.data.any():
-                tiling.place(out, tile, tile.data / 7.0)      # 引擎把每块按自己的方式缩放过
+                tiling.place(out, tile, tile.data / 7.0)      # the engine scales each tile in its own way
         np.testing.assert_allclose(out, grid, atol=1e-6)
 
     def test_tiled_blur_equals_the_whole_blur_without_its_top_qubits(self):
-        """分块 = 只转每个轴最低的几个量子比特。用 xy 门是为了同时验证奇数块的翻转。"""
+        """Tiling = turning only the lowest few qubits of each axis. The xy gate is used so the flipping of odd tiles is verified too."""
         rng = np.random.default_rng(2)
         grid = (rng.random((16, 16, 16)) > 0.6).astype(np.float32)
         params = dict(strength=0.4, reach=0.2, style="xy")
@@ -179,7 +179,7 @@ class TilingTest(unittest.TestCase):
             emulator._qubit_weights = original
         np.testing.assert_allclose(tiled, whole, atol=1e-5)
         self.assertFalse(np.allclose(tiled, emulator.quantum_blur(grid, **params), atol=1e-3),
-                         "最高位量子比特的旋转应该带来差别")
+                         "turning the highest qubit should make a difference")
 
     def test_tiled_blur_of_a_grid_that_fits_is_the_plain_blur(self):
         grid = np.random.default_rng(3).random((8, 8, 8)).astype(np.float32)
@@ -191,7 +191,7 @@ class TilingTest(unittest.TestCase):
         grid[1, 1, 1] = grid[9, 9, 9] = 1
         self.assertEqual(tiling.summary(grid, (8, 8, 8)), {"shape": [8, 8, 8], "jobs": 2, "total": 8})
         grid[:] = 0
-        grid[1, 1, 1] = grid[14, 1, 1] = 1            # 第二块翻转之后和第一块一模一样
+        grid[1, 1, 1] = grid[14, 1, 1] = 1            # after flipping, the second tile is identical to the first
         self.assertEqual(tiling.summary(grid, (8, 8, 8))["jobs"], 1)
 
     def test_uniform_tiles_are_untouched_by_rx_only(self):
@@ -226,13 +226,13 @@ class EmulatorTest(unittest.TestCase):
         grid[5] = 1
         out = emulator.quantum_blur(grid, strength=0.3)
         self.assertLess(out[5], 1)
-        self.assertGreater(out[4], out[0])          # 邻居比远处拿到更多
+        self.assertGreater(out[4], out[0])          # neighbours get more than far cells
 
     def test_axes_limit_the_blur(self):
         grid = np.zeros((8, 8), dtype=np.float32)
         grid[3, 3] = 1
         out = emulator.quantum_blur(grid, strength=0.5, axes=[0])
-        self.assertAlmostEqual(float(out[:, 3].sum()), 1.0, places=5)   # 只沿第 0 轴扩散
+        self.assertAlmostEqual(float(out[:, 3].sum()), 1.0, places=5)   # spreads along axis 0 only
 
     def test_non_power_of_two_shape_is_kept(self):
         out = emulator.quantum_blur(np.ones((5, 6, 7), dtype=np.float32), strength=0.4)
@@ -266,7 +266,7 @@ class RoundTripTest(unittest.TestCase):
             printed, report = pipeline.prepare_for_print(mesh, self.scale, 90.0)
             self.assertGreaterEqual(total, 1)
             self.assertAlmostEqual(report["extents"][2], 90.0, delta=0.2)
-            self.assertTrue(report["watertight"], f"阈值 {level} 的模型不封闭")
+            self.assertTrue(report["watertight"], f"the model at level {level} is not watertight")
             self.assertEqual(report["parts"], 1)
 
     def test_gaussian_stand_in(self):
@@ -290,11 +290,11 @@ class RoundTripTest(unittest.TestCase):
     def test_normalize_is_independent_of_how_the_engine_scales(self):
         raw = emulator.quantum_blur(self.grid, strength=0.3)
         a = pipeline.normalize(raw, self.grid.sum())
-        b = pipeline.normalize(raw / raw.max(), self.grid.sum())      # 引擎按输出最大值缩放
+        b = pipeline.normalize(raw / raw.max(), self.grid.sum())      # the engine scales by the output's maximum
         np.testing.assert_allclose(a, b, atol=1e-5)
         self.assertLess(float(a.min()), 1e-3)
-        self.assertEqual(float(a.max()), 1.0)       # 超过 1 的热点被截到 1
-        # 强度为 0 时原样返回
+        self.assertEqual(float(a.max()), 1.0)       # hot spots above 1 are clipped to 1
+        # at strength 0 the input is returned unchanged
         same = pipeline.normalize(emulator.quantum_blur(self.grid, strength=0), self.grid.sum())
         np.testing.assert_allclose(same, self.grid, atol=1e-5)
 

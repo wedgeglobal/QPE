@@ -41,6 +41,18 @@ export function densityPaint(g: G, level: number, peak = 1) {
 }
 
 /** The nation the surface touches: the nearest owned cell around the vertex, inward first. */
+/** The material's colour for each drawn cell of a voxel layer (linear RGB triples, in the order of engine.cellsOf). */
+export function voxelMaterial(cells: number[], g: { n: number; data: Uint8Array }): Float32Array {
+  const c = new THREE.Color(), { n, data } = g
+  const out = new Float32Array((cells.length / 4) * 3)
+  for (let k = 0; k * 4 < cells.length; k++) {
+    const i = ((cells[k * 4] * n + cells[k * 4 + 1]) * n + cells[k * 4 + 2]) * 3
+    c.setRGB(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, THREE.SRGBColorSpace)
+    out[k * 3] = c.r; out[k * 3 + 1] = c.g; out[k * 3 + 2] = c.b
+  }
+  return out
+}
+
 export function nationPaint(owner: Uint8Array, n: number, palette: Float32Array) {
   const c = new THREE.Color(), n2 = n * n
   const cell = (x: number, y: number, z: number) => {
@@ -53,5 +65,15 @@ export function nationPaint(owner: Uint8Array, n: number, palette: Float32Array)
       for (let i = -r; i <= r && !o; i++) for (let j = -r; j <= r && !o; j++) for (let k = -r; k <= r && !o; k++) o = cell(p.x + i, p.y + j, p.z + k)
     if (!o) return null
     return c.setRGB(palette[o * 3], palette[o * 3 + 1], palette[o * 3 + 2])
+  }
+}
+
+/** Material (Beta): the colour of the cell the vertex sits in, half a cell under the surface first. */
+export function materialPaint(g: { n: number; data: Uint8Array }) {
+  const c = new THREE.Color(), { n, data } = g, n2 = n * n
+  const clampI = (v: number) => Math.max(0, Math.min(n - 1, Math.round(v)))
+  return (p: THREE.Vector3, nv: THREE.Vector3) => {
+    const i = (clampI(p.x - nv.x * 0.5) * n2 + clampI(p.y - nv.y * 0.5) * n + clampI(p.z - nv.z * 0.5)) * 3
+    return c.setRGB(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, THREE.SRGBColorSpace)
   }
 }

@@ -8,6 +8,7 @@ import { toRemove, type TidyLevel } from './hud/tidy'
 import { api } from './api'
 import { useStore, type Hud, type Layer, type S as StoreState, type Shading } from './store'
 import { DEFAULT_COMPOSITION, DEFAULT_HUD, DEFAULT_ID } from './hud/defaultComposition'
+import { TEMPLATES } from './hud/templates'
 import type { SliceColor, SliceOf } from './qs/sectionColor'
 
 export interface Shot { az: number; el: number; dist: number }
@@ -255,6 +256,8 @@ interface P {
   save: (name?: string) => void
   saveNew: (name?: string) => void
   load: (id: string) => void
+  /** Put a built-in template (hud/templates.ts) on the view. */
+  loadTemplate: (id: string) => void
   rename: (id: string, name: string) => void
   removeSaved: (id: string) => void
   /** The Default's revision this browser last took (see hud/defaultComposition.ts). */
@@ -568,6 +571,10 @@ export const usePresent = create<P>()((set, get) => {
     },
     load: (id) => {
       const c = get().saved.find((x) => x.id === id)
+      if (c) apply(c, id)
+    },
+    loadTemplate: (id) => {
+      const c = TEMPLATES.find((x) => x.id === id)
       if (c) apply(c, id)
     },
     exportSaved: (id) => {

@@ -3,9 +3,9 @@
 // library by category, annotations and saved compositions. Animate & output, top to bottom: the frame
 // and its size, the clock, what moves (only what is on the view), recording a take, stills and 3D.
 import { useEffect, useState, type ReactNode } from 'react'
-import { useStore, type Shading } from '../store'
+import { useStore } from '../store'
 import { SLICE_COLORS, SLICE_OF, type SliceColor, type SliceOf } from '../qs/sectionColor'
-import { BACKDROPS, LIGHTS, SHADINGS } from './look'
+import { BACKDROPS, COLOURINGS, DISPLAYS, LIGHTS, displayOf, pickDisplay, type Display } from './look'
 import { FINISHES, finishOf, setFinish, type Finish } from './finish'
 import { clockOf, gradeFilter, isDirty, usePresent } from '../present'
 import { CATEGORIES } from '../hud/registry'
@@ -111,7 +111,7 @@ function Compositions() {
               <span className="pd-save__n">{i + 1}</span>
               <span className="pd-save__t">{c.name}{c.id === p.current && dirty ? ' · changed' : ''}</span>
               <span onClick={(e) => e.stopPropagation()}>
-                <button className="pd-chip pd-chip--s" onClick={() => copy(c.id)} data-tip="Copy" data-tip-desc="The whole composition as JSON: pieces, animation, shading, lighting and what the view shows.">Copy</button>
+                <button className="pd-chip pd-chip--s" onClick={() => copy(c.id)} data-tip="Copy" data-tip-desc="Copies the composition as JSON.">Copy</button>
                 <IconButton name="clear" size={22} title="Delete" onClick={() => p.removeSaved(c.id)} />
               </span>
             </div>
@@ -125,16 +125,16 @@ function Compositions() {
       )}
       {msg && <Note>{msg}</Note>}
       <div className="pd-row">
-        {cur && <button className="pd-chip pd-chip--s" onClick={() => { p.saveNew(`${cur.name} copy`); setName(null) }}>Save as new</button>}
+        {cur && <button className="pd-chip pd-chip--s" onClick={() => { p.saveNew(`${cur.name} copy`); setName(null) }}>Save as New</button>}
         <button className="pd-chip pd-chip--s" onClick={publish} data-tip="Publish as Default"
-          data-tip-desc="Writes what is on screen into the code as everyone's Default (web/src/hud/defaultComposition.json). Commit and push it to main; whoever pulls gets it on screen when they open the app.">Publish as Default</button>
+          data-tip-desc="Saves this composition as the Default for everyone (web/src/hud/defaultComposition.json). It takes effect once that file is merged.">Publish as Default</button>
         {paste == null
           ? <button className="pd-chip pd-chip--s" onClick={() => { setPaste(''); setMsg(null) }}>Import</button>
           : <><button className="pd-chip pd-chip--s" disabled={!paste.trim()} onClick={bring}>Add</button><button className="pd-chip pd-chip--s" onClick={() => setPaste(null)}>Cancel</button></>}
         <span className="pd-grow" />
         {ask
-          ? <><button className="pd-chip pd-chip--s" onClick={startClean}>Discard changes</button><button className="pd-chip pd-chip--s" onClick={() => setAsk(false)}>Keep</button></>
-          : <button className="pd-chip pd-chip--s" onClick={startClean}>Start clean</button>}
+          ? <><button className="pd-chip pd-chip--s" onClick={startClean}>Discard Changes</button><button className="pd-chip pd-chip--s" onClick={() => setAsk(false)}>Cancel</button></>
+          : <button className="pd-chip pd-chip--s" onClick={startClean}>Start Clean</button>}
       </div>
     </Group>
   )
@@ -149,9 +149,9 @@ function ComposeHead() {
     <div className="cmp-head">
       <div className="cmp-head__acts">
         {ask
-          ? <><Button kind="primary" onClick={() => { p.reset(); setAsk(false) }} tip="Clear everything">Clear everything</Button><Button onClick={() => setAsk(false)}>Keep</Button></>
+          ? <><Button kind="primary" onClick={() => { p.reset(); setAsk(false) }} tip="Clear All">Clear All</Button><Button onClick={() => setAsk(false)}>Cancel</Button></>
           : <Button onClick={() => setAsk(true)} disabled={!on && !p.spin && !p.stageReel.on && !p.playing} tip="Clear"
-              desc="Start over: every piece off the view and every motion back to rest. Saved compositions stay.">Clear</Button>}
+              desc="Takes every piece off the view and stops all motion. Saved compositions stay.">Clear</Button>}
       </div>
       {p.crowded > 0 && <Note warn>{p.crowded === 1 ? 'One piece overlaps others.' : `${p.crowded} pieces overlap others.`}</Note>}
       {p.leftOut > 0 && <Note warn>{p.leftOut === 1 ? 'One piece does not fit this frame.' : `${p.leftOut} pieces do not fit this frame.`}</Note>}
@@ -169,7 +169,10 @@ function OnTheView() {
   return (
     <>
       <Section title="Look">
-        <Pills<Shading> label="Shading" value={st.shading} onChange={(v) => st.setShading(v)} options={SHADINGS.map((x) => ({ id: x.id, t: x.t }))} />
+        <Pills<Display> label="Shading" value={displayOf(st.shading, st.matOn, !!st.model?.material?.ready)} onChange={(v) => pickDisplay(v)} options={DISPLAYS.filter((x) => x.id !== 'material' || st.model?.material?.ready).map((x) => ({ id: x.id, t: x.t }))} />
+        {(st.shading === 'value' || st.shading === 'entangle') && (
+          <Pills<'value' | 'entangle'> label="Colouring" value={st.shading} onChange={(v) => st.setShading(v)} options={COLOURINGS.map((x) => ({ id: x.id, t: x.t }))} />
+        )}
         <Pills<Finish> label="Surface" value={finishOf(st)} onChange={setFinish} options={FINISHES.map((x) => ({ id: x.value, t: x.label }))} />
         <Pills<typeof st.shade.light> label="Light" value={st.shade.light} onChange={(v) => st.setShading(st.shading, { light: v })} options={LIGHTS.map((x) => ({ id: x.id, t: x.t }))} />
         <div className="pd-field">
@@ -187,9 +190,9 @@ function OnTheView() {
       </Section>
       <Section title="Camera">
         <div className="pd-checks">
-          <Checkbox label="Keep the object centred" tip="The camera turns round the object's own middle, so it stays on the centre mark; layouts only set the distance." checked={p.centred} onChange={p.setCentred} />
+          <Checkbox label="Keep object centred" tip="The camera turns round the object's own middle, so it stays on the centre mark; layouts only set the distance." checked={p.centred} onChange={p.setCentred} />
         </div>
-        <Buttons><Button onClick={() => lv.engine?.homeCentred()} tip="Centre and reset the view" desc="Back to the starting angle, the object in the middle.">Centre and reset view</Button></Buttons>
+        <Buttons><Button onClick={() => lv.engine?.homeCentred()} tip="Reset View" desc="Back to the starting angle, the object in the middle.">Reset View</Button></Buttons>
       </Section>
       <Section title="Controls">
         <div className="pd-checks">
@@ -201,7 +204,7 @@ function OnTheView() {
           <Checkbox label="Info" tip="What the view shows, top left." checked={hud.caption} onChange={(v) => setHud({ caption: v })} />
           <Checkbox label="Value scale" tip="In the shaded views, bottom right." checked={hud.legend} onChange={(v) => setHud({ legend: v })} />
           <Checkbox label="Corners" tip="The view's corner marks, when no frame piece is on." checked={hud.frame} onChange={(v) => setHud({ frame: v })} />
-          <Checkbox label="Explanations in pieces" tip="Captions and notes inside the pieces. Off, they show data only." checked={p.notes} onChange={p.setNotes} />
+          <Checkbox label="Captions in pieces" tip="Captions and notes inside the pieces. Off, they show data only." checked={p.notes} onChange={p.setNotes} />
         </div>
       </Section>
       <Section title="Guides">
@@ -275,7 +278,7 @@ function PlayBar() {
     <div className="play-bar">
       <div className="anim-transport">
         <Button kind="primary" active={p.playing} onClick={() => p.setPlaying(!p.playing)} tip={p.playing ? 'Pause' : 'Play'} desc="Everything switched on under Animate moves. Key: P">{p.playing ? 'Pause' : 'Play'}</Button>
-        <Button onClick={() => p.seek(0)} tip="Back to the start">Start</Button>
+        <Button onClick={() => p.seek(0)} tip="Go to Start">Start</Button>
         <Button active={p.loop} onClick={() => p.setLoop(!p.loop)} tip="Loop" desc="Round again at the end of the pass; off, it plays once and stops.">Loop</Button>
       </div>
       <Pills<string> label="Speed" value={String(p.speed)} onChange={(v) => p.setSpeed(+v)} options={[0.25, 0.5, 1, 2, 4].map((v) => ({ id: String(v), t: `×${v}` }))} />
@@ -342,8 +345,8 @@ function Animate() {
         {evolve ? (
           <>
             <Slider label="Turns per second" value={r.tps} min={0.5} max={20} step={0.5} format={(v) => `${v} / s${turns ? ` · ${(turns / v).toFixed(0)} s` : ''}`} onChange={(v) => p.setStageReel({ tps: v })} />
-            <Slider label="Hold the last turn" value={r.hold.quantum} min={0} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => p.setStageReel({ hold: { ...r.hold, quantum: v } })} />
-            {turns == null && <Note>Run Evolve (Quantum → Evolve) for a history to play: the nations grow, war and take each other’s cells turn by turn.</Note>}
+            <Slider label="Hold last turn" value={r.hold.quantum} min={0} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => p.setStageReel({ hold: { ...r.hold, quantum: v } })} />
+            {turns == null && <Note>Run Evolve in Design to get a history to play.</Note>}
           </>
         ) : (
           <Slider label="Holds" value={r.hold.quantum} min={0.5} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => p.setStageReel({ hold: { ...r.hold, quantum: v } })} />
@@ -445,7 +448,7 @@ function Record() {
         options={[{ id: 'mp4', t: 'MP4', off: !mp4 }, { id: 'webm', t: 'WebM' }]} />
       <div className="anim-transport anim-transport--rec">
         <button className={'pd-chip pd-chip--ink rec-btn' + (p.recording ? ' rec-btn--on' : '')} onClick={() => (p.recording ? stopTake() : shoot())}
-          data-tip={p.recording ? 'Stop' : 'Record'} data-tip-desc="Hides the controls, plays from the start and records the view alone at the size above; the file downloads when it ends.">
+          data-tip={p.recording ? 'Stop' : 'Record'} data-tip-desc="Records the view from the start at the size above, then downloads the file.">
           <span className="pd-rec" />{p.recording ? 'Stop' : `Record ${sec.toFixed(0)} s`}
         </button>
       </div>
@@ -488,7 +491,7 @@ function FramePick() {
           <button className={'pd-chip pd-chip--s' + (!p.pad.linked ? ' pd-chip--on' : '')} onClick={() => p.setPad({ linked: false })}>Each side</button>
         </div>
       </div>
-      <div className="pd-checks"><Checkbox label="Show the padding on the view" tip="The dashed line inside the frame; never in an image or a video." checked={p.padGuide} onChange={p.setPadGuide} /></div>
+      <div className="pd-checks"><Checkbox label="Show padding" tip="The dashed line inside the frame; never in an image or a video." checked={p.padGuide} onChange={p.setPadGuide} /></div>
       {p.pad.linked
         ? <Slider label="All sides" value={p.pad.t} min={0} max={20} step={0.5} format={(v) => `${v} %`} onChange={(v) => p.setPad({ t: v })} />
         : (['t', 'r', 'b', 'l'] as const).map((k) => (
@@ -526,11 +529,11 @@ function Exports() {
             data-tip={size ? 'Save the frame' : 'Save the view'} data-tip-desc={size ? 'Backdrop, geometry, pieces, pins and notes as one PNG at the size above.' : 'Pick a frame for an exact size; without one this saves the view as it is.'}>
             <Icon name="export" size={14} />{busy === 'png' ? 'Saving…' : size ? `PNG ${size[0]}×${size[1]}` : 'Save PNG'}
           </button>
-          <button className="pd-chip" onClick={() => run('geo', () => renderStill(lv.engine, 3))} data-tip="Geometry only" data-tip-desc="The geometry alone at 3×, on a transparent background."><Icon name="model" size={14} />Geometry</button>
-          <button className="pd-chip" onClick={() => run('hud', hudPng)} data-tip="Pieces only" data-tip-desc="Every piece, pin and note without the geometry, transparent, at 2×."><Icon name="layers" size={14} />Pieces only</button>
-          <button className="pd-chip" onClick={() => p.setBare(true)} data-tip="Hide controls" data-tip-key="H" data-tip-desc="Only the view and its pieces. H or Esc brings the controls back.">Hide controls</button>
+          <button className="pd-chip" onClick={() => run('geo', () => renderStill(lv.engine, 3))} data-tip="Geometry Only" data-tip-desc="The geometry alone at 3×, on a transparent background."><Icon name="model" size={14} />Geometry Only</button>
+          <button className="pd-chip" onClick={() => run('hud', hudPng)} data-tip="Pieces Only" data-tip-desc="Every piece, pin and note without the geometry, transparent, at 2×."><Icon name="layers" size={14} />Pieces Only</button>
+          <button className="pd-chip" onClick={() => p.setBare(true)} data-tip="Hide Controls" data-tip-key="H" data-tip-desc="Only the view and its pieces. H or Esc brings the controls back.">Hide Controls</button>
         </div>
-        <Pills<'auto' | 'dark' | 'light'> label="Ink of transparent PNGs" value={p.pngInk} onChange={p.setPngInk} options={[{ id: 'auto', t: 'As shown' }, { id: 'dark', t: 'Dark' }, { id: 'light', t: 'Light' }]} />
+        <Pills<'auto' | 'dark' | 'light'> label="Ink on transparent PNGs" value={p.pngInk} onChange={p.setPngInk} options={[{ id: 'auto', t: 'As shown' }, { id: 'dark', t: 'Dark' }, { id: 'light', t: 'Light' }]} />
       </Section>
       <Section title="3D">
         <div className="pd-grid2">

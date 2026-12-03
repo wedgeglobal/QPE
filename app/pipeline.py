@@ -1,14 +1,14 @@
-"""模型 ⇄ 体素网格：Quantum Sculptor 流程里除量子处理以外的所有步骤。
+"""Model ⇄ voxel grid: every step of the Quantum Designer pipeline except the quantum one.
 
-坐标约定：grid[x, y, z]，杯口朝 +Z。「网格坐标」指体素下标空间，
-体素 (i, j, k) 的中心就在点 (i, j, k)，所有预览都画在这个空间里。
+Coordinates: grid[x, y, z], with the cup's mouth towards +Z. Grid coordinates mean voxel index space:
+the centre of voxel (i, j, k) is the point (i, j, k), and every preview is drawn in this space.
 """
 import numpy as np
 import trimesh
 from scipy import ndimage
 from skimage import measure
 
-# 把模型里指定的轴转成 +Z（杯口方向）
+# turn the model's stated axis to +Z (the direction of the cup's mouth)
 UP_AXES = {
     "+z": None,
     "-z": ([1, 0, 0], np.pi),
@@ -20,28 +20,28 @@ UP_AXES = {
 
 
 def make_test_cup(radius=40.0, height=90.0, wall=4.0, bottom=5.0):
-    """生成一个简单的圆柱杯子，单位：毫米。"""
+    """Make a simple cylindrical cup, in millimetres."""
     outer = trimesh.creation.cylinder(radius=radius, height=height, sections=96)
-    # 内部圆柱向上移，保证杯口是开的、杯底有厚度
+    # the inner cylinder is moved up, so the mouth is open and the base has thickness
     inner = trimesh.creation.cylinder(radius=radius - wall, height=height, sections=96)
     inner.apply_translation([0, 0, bottom])
-    cup = outer.difference(inner)          # 布尔运算，需要 manifold3d
-    cup.apply_translation(-cup.bounds[0])  # 把模型挪到坐标原点
+    cup = outer.difference(inner)          # boolean operation, needs manifold3d
+    cup.apply_translation(-cup.bounds[0])  # move the model to the origin
     return cup
 
 
 def load_mesh(path):
-    """读取 .obj / .stl / .ply / .glb 等，多个物体会合并成一个。"""
+    """Read .obj / .stl / .ply / .glb and the like; several objects are merged into one."""
     mesh = trimesh.load(path, force="mesh")
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
-        raise ValueError("文件里没有三角面。请导出为带网格的 .stl、.obj、.ply 或 .glb。")
+        raise ValueError("The file has no triangles. Export it as a mesh (.stl, .obj, .ply or .glb).")
     return mesh
 
 
 def orient(mesh, up="+z"):
-    """返回一份杯口朝 +Z 的拷贝。up 是原模型里朝上的那个轴。"""
+    """Return a copy with the mouth towards +Z. up is the axis that points up in the original model."""
     if up not in UP_AXES:
-        raise ValueError(f"不支持的朝向 {up}")
+        raise ValueError(f"Unsupported up axis {up}")
     out = mesh.copy()
     rot = UP_AXES[up]
     if rot is not None:
@@ -51,7 +51,7 @@ def orient(mesh, up="+z"):
 
 
 def sig(value, digits=3):
-    """保留几位有效数字：模型可能以毫米为单位（80），也可能以米为单位（0.08）。"""
+    """Keep a few significant digits: the model may be in millimetres (80) or in metres (0.08)."""
     return float(f"{float(value):.{digits}g}")
 
 
@@ -63,13 +63,13 @@ def mesh_stats(mesh):
         "vertices": int(len(mesh.vertices)),
         "extents": [sig(v) for v in extents],
         "watertight": bool(mesh.is_watertight),
-        # 明显横着的模型（最长的方向不是 Z）：界面上提醒一下朝向
+        # a model clearly lying on its side (longest direction is not Z): the interface points out the orientation
         "lying": "XY"[longest] if longest != 2 and extents[longest] > 1.3 * extents[2] else None,
     }
 
 
 def qubits_for(shape):
-    """Quantum Blur Core 把每个轴编码成 ceil(log2(长度)) 个量子比特。"""
+    """Quantum Blur Core encodes each axis as ceil(log2(length)) qubits."""
     return int(sum(int(np.ceil(np.log2(s))) if s > 1 else 0 for s in shape))
 
 
@@ -77,24 +77,24 @@ FILL_MODES = ("holes", "capped", "none")
 
 
 def fill_capped(shell):
-    """给底部敞开的模型填实：先在最低一层垫一块板把口封住，填充，再把板撤掉。
+    """Fill a model that is open at the bottom: put a plate on the lowest layer to close the opening, fill, then take the plate away.
 
-    扫描得到的雕像、摆件通常底下是空的，直接填充什么也填不进去，体素化出来只是一层薄壳。
+    Scanned statues and ornaments are usually hollow underneath; a plain fill fills nothing and voxelising leaves only a thin shell.
     """
-    work = np.pad(shell.astype(bool), 1)                 # 四周留一圈空，保证外面是连通的
-    z0 = int(np.argmax(work.any(axis=(0, 1))))           # 最低的有东西的一层
-    plate = ndimage.binary_fill_holes(work.any(axis=2))  # 模型在水平面上的投影
+    work = np.pad(shell.astype(bool), 1)                 # one empty cell all round, so the outside is connected
+    z0 = int(np.argmax(work.any(axis=(0, 1))))           # the lowest layer with anything in it
+    plate = ndimage.binary_fill_holes(work.any(axis=2))  # the model's projection on the horizontal plane
     capped = work.copy()
     capped[:, :, z0] |= plate
     filled = ndimage.binary_fill_holes(capped)
-    # 板只留下正上方确实被填实的部分，也就是模型真正的底面
+    # the plate keeps only the part directly under what was really filled, which is the model's true base
     filled[:, :, z0] = work[:, :, z0] | (filled[:, :, z0 + 1] & plate)
     if filled.sum() > 1.3 * work.sum():
         return filled[1:-1, 1:-1, 1:-1]
 
-    # 没填进去：开口的边缘参差不齐（扫描模型切出来的底常这样），板和壳之间有缝。
-    # 换一种不靠「灌水」的判断：一个格子前后、左右都被壳夹着，头顶上也有壳，就算在里面。
-    # 杯子里面头顶没有壳，所以仍然是空的。
+    # Nothing was filled: the rim of the opening is ragged (common where a scan was cut off), leaving gaps between plate and shell.
+    # Use a test that does not rely on flooding: a cell with shell in front and behind, left and right, and overhead counts as inside.
+    # The inside of a cup has no shell overhead, so it stays empty.
     def bracketed(axis):
         before = np.maximum.accumulate(work, axis=axis)
         after = np.flip(np.maximum.accumulate(np.flip(work, axis), axis=axis), axis)
@@ -107,40 +107,40 @@ def fill_capped(shell):
 
 
 def mesh_to_grid(mesh, n=32, pad=2, fill="holes"):
-    """把网格模型转成 n×n×n 的 0/1 数组。
+    """Turn a mesh into an n×n×n array of 0/1.
 
-    pad：四周留出的空格子数，给量子模糊「向外扩散」的空间。
-    fill："holes" 填满封闭的内部；"capped" 先封住底部再填（底部敞开的扫描模型）；"none" 只要外壳。
-    返回 (grid, scale, transform)：
-      scale 是 体素/毫米，用于最后把模型缩放回毫米；
-      transform 是 4×4 矩阵，把原模型坐标变到网格坐标（给预览叠加用）。
+    pad: empty cells left all round, room for the quantum blur to spread outwards.
+    fill: "holes" fills the closed interior; "capped" closes the bottom first and then fills (scans open underneath); "none" keeps only the shell.
+    Returns (grid, scale, transform):
+        scale is voxels per millimetre, used at the end to scale the model back to millimetres;
+        transform is a 4×4 matrix from the original model's coordinates to grid coordinates (for overlaying previews).
     """
     usable = n - 2 * pad
     if usable < 4:
-        raise ValueError(f"留白 {pad} 对 {n}³ 的网格来说太大了")
+        raise ValueError(f"Padding {pad} is too large for a {n}³ grid.")
     mesh = mesh.copy()
     lo = mesh.bounds[0].copy()
     mesh.apply_translation(-lo)
-    scale = (usable - 1) / float(mesh.extents.max())   # 最长边刚好占满可用空间
+    scale = (usable - 1) / float(mesh.extents.max())   # the longest side exactly fills the usable space
     mesh.apply_scale(scale)
 
     fill = {True: "holes", False: "none"}.get(fill, fill)
     if fill not in FILL_MODES:
-        raise ValueError(f"未知的填充方式 {fill}")
+        raise ValueError(f"Unknown fill {fill}")
     vox = mesh.voxelized(pitch=1.0)
     m = np.asarray(vox.matrix, dtype=bool)
     if fill == "holes":
-        m = ndimage.binary_fill_holes(m)               # 填满封闭的内部
+        m = ndimage.binary_fill_holes(m)               # fill the closed interior
     elif fill == "capped":
         m = fill_capped(m)
     m = m.astype(np.float32)
-    origin = np.asarray(vox.translation, dtype=np.float64)  # 下标 0 的体素中心
+    origin = np.asarray(vox.translation, dtype=np.float64)  # centre of the voxel at index 0
 
     grid = np.zeros((n, n, n), dtype=np.float32)
     sx, sy, sz = (min(s, usable) for s in m.shape)
-    ox = pad + (usable - sx) // 2                      # x、y 居中
+    ox = pad + (usable - sx) // 2                      # centred in x and y
     oy = pad + (usable - sy) // 2
-    oz = pad                                           # z 从底部开始
+    oz = pad                                           # z starts from the bottom
     grid[ox:ox + sx, oy:oy + sy, oz:oz + sz] = m[:sx, :sy, :sz]
 
     transform = np.eye(4)
@@ -150,13 +150,13 @@ def mesh_to_grid(mesh, n=32, pad=2, fill="holes"):
 
 
 def placement(mesh, n=32, pad=2):
-    """不体素化，只算模型在网格里怎么摆：最长边占满可用空间，x、y 居中，z 贴着底。
+    """Without voxelising, work out how the model sits in the grid: the longest side fills the usable space, x and y centred, z on the floor.
 
-    返回 (scale, transform)，含义和 mesh_to_grid 的一样。
+    Returns (scale, transform), meaning the same as in mesh_to_grid.
     """
     usable = n - 2 * pad
     if usable < 4:
-        raise ValueError(f"留白 {pad} 对 {n}³ 的网格来说太大了")
+        raise ValueError(f"Padding {pad} is too large for a {n}³ grid.")
     extents = np.asarray(mesh.extents, dtype=np.float64)
     scale = (usable - 1) / float(extents.max())
     spare = (usable - 1) - extents * scale
@@ -168,49 +168,49 @@ def placement(mesh, n=32, pad=2):
 
 
 def normalize(grid, total):
-    """换算成「相对原模型实体的密度」：原来的实体格子是 1，空格子是 0。
+    """Convert to density relative to the original solid: an original solid cell is 1, an empty cell is 0.
 
-    total 是输入网格的数值总和。量子模糊不改变总量，所以不管引擎返回时怎么缩放，
-    把总量调回 total 就回到了同一把尺子上。干涉叠加出的少数热点会超过 1，截到 1；
-    否则按最大值缩放时，这些热点会把整体压低，同一个阈值在不同参数下意思就不一样了。
+    total is the sum of the input grid. The quantum blur keeps the total, so however the engine scales what it returns,
+    scaling the total back to total puts it on the same ruler. A few hot spots from interference exceed 1 and are clipped to 1;
+    scaling by the maximum instead would let those hot spots push everything down, and one level would mean different things under different settings.
     """
     grid = np.asarray(grid, dtype=np.float64)
     current = float(grid.sum())
     if not np.isfinite(current) or current <= 0:
-        raise ValueError("结果全是 0，可能处理失败了")
+        raise ValueError("The result is all zeros; processing probably failed.")
     out = np.clip(grid * (float(total) / current), 0.0, 1.0)
     if float(out.max() - out.min()) < 1e-9:
-        raise ValueError("结果是常数数组，可能处理失败了")
+        raise ValueError("The result is constant; processing probably failed.")
     return out.astype(np.float32)
 
 
 def grid_to_mesh(grid, level=0.5, keep="largest", min_faces=200, smooth=0):
-    """阈值 + marching cubes，把数组转回网格模型（仍在网格坐标里）。
+    """Threshold + marching cubes: turn the array back into a mesh (still in grid coordinates).
 
-    keep："largest" 只保留最大的一块；"all" 保留所有不太小的碎块
-    smooth：Taubin 平滑次数，0 表示保留方块感
-    返回 (mesh, 碎块总数)。
+    keep: "largest" keeps only the largest piece; "all" keeps every piece that is not too small
+    smooth: number of Taubin smoothing passes; 0 keeps the blocky look
+    Returns (mesh, total number of pieces).
     """
     lo, hi = float(grid.min()), float(grid.max())
     if not (lo < level < hi):
-        raise ValueError(f"阈值 {level:.2f} 不在数据范围 [{lo:.2f}, {hi:.2f}] 内")
+        raise ValueError(f"Level {level:.2f} is outside the data range [{lo:.2f}, {hi:.2f}]. Lower the level or raise the strength.")
 
-    # 只在有东西的那个盒子里找表面：大网格里绝大部分是空的
+    # look for the surface only inside the box that holds something: most of a large grid is empty
     solid = grid >= level
     box = []
     for axis in range(3):
         hit = np.flatnonzero(solid.any(axis=tuple(a for a in range(3) if a != axis)))
         box.append(slice(max(int(hit[0]) - 1, 0), int(hit[-1]) + 2))
-    padded = np.pad(grid[tuple(box)], 1, mode="constant", constant_values=0)  # 边界补零，保证表面封闭
+    padded = np.pad(grid[tuple(box)], 1, mode="constant", constant_values=0)  # zero-pad the border so the surface is closed
     verts, faces, _, _ = measure.marching_cubes(padded, level=level)
     verts += np.array([b.start for b in box]) - 1
-    # 不合并重合的顶点：两片表面刚好碰到同一点时，合并会让一条边挂上四个面，被判成「不封闭」
+    # coincident vertices are not merged: where two sheets touch at one point, merging would hang four faces on one edge and it would be judged not watertight
     mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
     return finish_mesh(mesh, keep=keep, min_faces=min_faces, smooth=smooth)
 
 
 def finish_mesh(mesh, keep="largest", min_faces=200, smooth=0):
-    """挑碎块、平滑网格。阈值取面和水平集取面都走这一步。返回 (mesh, 碎块总数)。"""
+    """Pick pieces and smooth the mesh. Both the threshold surface and the level-set surface go through here. Returns (mesh, total number of pieces)."""
     parts = mesh.split(only_watertight=False)
     total = max(len(parts), 1)
     kept = 1
@@ -226,14 +226,14 @@ def finish_mesh(mesh, keep="largest", min_faces=200, smooth=0):
     if smooth > 0:
         trimesh.smoothing.filter_taubin(mesh, iterations=int(smooth))
     mesh.fix_normals()
-    mesh.metadata["parts"] = kept          # 留给打印检查用，省得在大模型上再数一遍
+    mesh.metadata["parts"] = kept          # kept for the print check, to save counting again on a large model
     return mesh, total
 
 
 def prepare_for_print(mesh, scale, target_height=90.0):
-    """网格坐标 → 毫米，缩放到目标高度，尝试修补，并给出检查报告。"""
+    """Grid coordinates → millimetres, scaled to the target height, with a repair attempt and a check report."""
     out = mesh.copy()
-    out.apply_scale(1.0 / scale)                        # 体素单位 → 原始毫米
+    out.apply_scale(1.0 / scale)                        # voxel units → original millimetres
     out.apply_scale(target_height / float(out.extents[2]))
     out.apply_translation(-out.bounds[0])
 
@@ -246,7 +246,7 @@ def prepare_for_print(mesh, scale, target_height=90.0):
         "watertight": bool(out.is_watertight),
         "faces": int(len(out.faces)),
         "parts": int(mesh.metadata.get("parts") or len(out.split(only_watertight=False))),
-        # 一个体素在打印尺寸下的边长，用来估计最薄的壁
+        # the edge of one voxel at print size, used to estimate the thinnest wall
         "voxel_mm": round(float(target_height / mesh.extents[2]), 2),
     }
     if report["watertight"]:

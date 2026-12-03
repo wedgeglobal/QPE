@@ -2,10 +2,10 @@
 // abstract with its keywords, numbered sections with figures and tables, a coda and an appendix,
 // endnotes, works cited, the sources the work is built on, and credits. The contents in the margin follow the reading position.
 // Everything here is plain JSX, figures included, so the text can be revised in place.
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { type MouseEvent, type ReactNode } from 'react'
 import './research.css'
 
-const SECTIONS = [
+export const SECTIONS = [
   { id: 'rs-1', n: 'I', t: 'Who decides the cuts' },
   { id: 'rs-2', n: 'II', t: 'What is lost between the statue and the qubits' },
   { id: 'rs-3', n: 'III', t: 'Why the regions are nations at war' },
@@ -16,7 +16,7 @@ const SECTIONS = [
   { id: 'rs-8', n: '', t: 'Coda: the two runs we did not print' },
   { id: 'rs-a', n: 'A', t: 'Appendix: the Lab' },
 ]
-const BACK = [
+export const BACK = [
   { id: 'rs-notes', t: 'Endnotes' },
   { id: 'rs-cited', t: 'Works cited' },
   { id: 'rs-sources', t: 'Sources' },
@@ -473,56 +473,14 @@ function ClockFig() {
 
 // ── the page ───────────────────────────────────────────────────────────
 
-/** Research: the research behind Quantum Sculptor, set as an article. */
-export function ResearchPage() {
-  const scroller = useRef<HTMLDivElement>(null)
-  const [here, setHere] = useState(SECTIONS[0].id)
-
-  // the contents follow the section nearest the top of the reading area
-  useEffect(() => {
-    const root = scroller.current
-    if (!root) return
-    const ids = [...SECTIONS, ...BACK].map((s) => s.id)
-    const pick = () => {
-      const top = root.getBoundingClientRect().top + 120
-      let cur = ids[0]
-      for (const id of ids) {
-        const el = document.getElementById(id)
-        if (el && el.getBoundingClientRect().top <= top) cur = id
-      }
-      setHere(cur)
-    }
-    pick()
-    root.addEventListener('scroll', pick, { passive: true })
-    return () => root.removeEventListener('scroll', pick)
-  }, [])
-
+/** Research: the research behind Quantum Designer, set as an article. */
+/** The essay itself: title, lead image, abstract, sections and back matter. The page around it
+ *  (contents, header, scrolling) is src/carbon/ResearchDocs.tsx. */
+export function Essay() {
   return (
-    <div className="notes rs" ref={scroller}>
-      <div className="rs__page">
-        <header className="rs__mast">
-          <span>Quantum Sculptor · Research</span>
-          <span>October 2026</span>
-        </header>
-
-        <div className="rs__grid">
-          <aside className="rs__margin">
-            <nav className="rs__toc" aria-label="Contents">
-              <span className="rs__label">Contents</span>
-              <ol>
-                {SECTIONS.map((s) => (
-                  <li key={s.id}><a href={`#${s.id}`} onClick={jump(s.id)} className={here === s.id ? 'is-on' : ''}><span>{s.n}</span>{s.t}</a></li>
-                ))}
-                {BACK.map((s) => (
-                  <li key={s.id}><a href={`#${s.id}`} onClick={jump(s.id)} className={here === s.id ? 'is-on' : ''}><span /> {s.t}</a></li>
-                ))}
-              </ol>
-            </nav>
-          </aside>
-
           <article className="rs__col">
             <header className="rs__head">
-              <h1 className="rs__t">Handing the carving over to measurement</h1>
+              <h1 className="rs__t">Quantum Craft</h1>
               <p className="rs__sub">Who is the author of a sculpture carved by quantum measurement?</p>
             </header>
 
@@ -539,7 +497,7 @@ export function ResearchPage() {
               <div>
                 <span className="rs__label">Abstract</span>
                 <p className="rs__p rs__p--abs">
-                  Quantum Sculptor is software that reshapes an existing 3D model using the results of quantum
+                  Quantum Designer is software that reshapes an existing 3D model using the results of quantum
                   measurements. We take a digital scan of a statue, divide it into twelve regions that we call
                   nations, and give each nation a qubit, the basic unit of a quantum computer. On each of sixty turns,
                   every nation is asked one question, and the measured answer decides whether it adds material to the
@@ -566,7 +524,7 @@ export function ResearchPage() {
                 gives one definite answer, picked by chance according to those odds.
               </p>
               <p className="rs__p">
-                Quantum Sculptor turns a 3D model into voxels, divides the voxels into regions called nations, and
+                Quantum Designer turns a 3D model into voxels, divides the voxels into regions called nations, and
                 lets measurement decide what each nation does on every turn: where material is added and where it is
                 carved away. No person makes those decisions. By <b>the conditions</b> we mean the five things we set
                 before any measurement: the model, how it is divided, the metaphor of nations at war, the rules, and
@@ -595,7 +553,7 @@ export function ResearchPage() {
                 voxels are solid; regions of that grid are each given a qubit; the qubits are measured; the measured
                 result reshapes the scanned surface; and the surface is printed (Fig. 1).
               </p>
-              <Fig n={1} wide caption="Quantum Sculptor from start to finish. A model is voxelised, passed through one of four quantum engines, turned back into a printable surface, and composed for display. Evolve (filled) is the engine with nations.">
+              <Fig n={1} wide caption="Quantum Designer from start to finish. A model is voxelised, passed through one of four quantum engines, turned back into a printable surface, and composed for display. Evolve (filled) is the engine with nations.">
                 <ProgramFig />
               </Fig>
               <p className="rs__p">
@@ -864,7 +822,7 @@ export function ResearchPage() {
 
             <Sec {...SECTIONS[6]}>
               <p className="rs__p">
-                The Lab, the interactive part of Quantum Sculptor, presents runs as if they could be seen as a whole
+                The Lab, the interactive part of Quantum Designer, presents runs as if they could be seen as a whole
                 (see the Appendix). It is a 3D workspace in which every run of a session is filed under its name, one
                 timeline scrubs back and forth through a history, and every readout around the object shows the same
                 moment. The media scholar Roland Meyer calls the promise built into such tools, that a user can see and
@@ -921,7 +879,7 @@ export function ResearchPage() {
                 <ClockFig />
               </Fig>
               <Fig n={11} caption="Evolve in the Lab, on one of the built-in Calabi-Yau shapes, after sixty turns: each nation in its own colour, with the turn-by-turn chronicle below.">
-                <img className="rs__img" src={`${import.meta.env.BASE_URL}research/lab.jpg`} alt="The Quantum Sculptor Lab: a dark interface with settings on the left, a 3D view in the middle where a rounded form is divided into coloured blocks, one colour per nation, and a log of turns underneath." />
+                <img className="rs__img" src={`${import.meta.env.BASE_URL}research/lab.jpg`} alt="The Quantum Designer Lab: a dark interface with settings on the left, a 3D view in the middle where a rounded form is divided into coloured blocks, one colour per nation, and a log of turns underneath." />
               </Fig>
             </Sec>
 
@@ -965,7 +923,7 @@ export function ResearchPage() {
                 </li>
                 <li>
                   <span className="rs__srcn">Moth · Atlas</span>
-                  Moth’s platform for quantum jobs, on real hardware or a simulator. Quantum Sculptor sends its jobs
+                  Moth’s platform for quantum jobs, on real hardware or a simulator. Quantum Designer sends its jobs
                   through Atlas and fetches its random numbers from it.
                 </li>
                 <li>
@@ -1002,8 +960,5 @@ export function ResearchPage() {
               </dl>
             </section>
           </article>
-        </div>
-      </div>
-    </div>
   )
 }

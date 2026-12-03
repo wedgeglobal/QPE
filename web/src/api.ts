@@ -8,7 +8,13 @@ export type UpAxis = '+z' | '-z' | '+y' | '-y' | '+x' | '-x'
 export type Fill = 'holes' | 'capped' | 'none'
 export type Values = 'coverage' | 'binary'
 /** 'nations' is Evolve (app/nations.py): regions of the model as nations, one qubit each. */
-export type Mode = 'gaussian' | 'emulator' | 'atlas' | 'nations'
+export type Mode = 'gaussian' | 'emulator' | 'atlas' | 'nations' | 'subdivide'
+/** Modes whose result is a history played step by step: Evolve's turns, Subdivide's generations. */
+export const hasHistory = (mode: string | null | undefined): boolean => mode === 'nations' || mode === 'subdivide'
+/** Subdivide (app/subdivide.py): what the whole run made. */
+export interface SubdivSummary { k: number; generations: number; turns: number; cage_faces: number; faces: number; grown: number; carved: number; start: number; end: number }
+export type SubdivAsk = 'face' | 'edge' | 'vertex'
+export interface SubdivWeights { face: number; edge: number; vertex: number; w1: number; w2: number }
 export type Tiling = 'cube' | 'layers'
 export type Field = 'threshold' | 'difference' | 'gradient'
 export type VFilter = 'none' | 'gaussian' | 'mean' | 'median' | 'curvature'
@@ -24,7 +30,12 @@ export interface ModelInfo {
   extents: [number, number, number]
   watertight: boolean
   lying: 'X' | 'Y' | null
+  /** Texture maps that came with an asset pack (Material, Beta). `ready`: base colour and UVs are there. */
+  material?: { ready: boolean; maps: { kind: string; label: string; used: boolean }[] } | null
 }
+
+/** A colour per cell, sRGB bytes, n³ × 3 (x, then y, then z). */
+export interface ColourGrid { n: number; data: Uint8Array }
 
 export interface TileSummary { jobs: number; shape: [number, number, number]; total: number }
 
@@ -35,6 +46,10 @@ export interface GridInfo {
   total: number
   transform: number[][]
   voxel_size: number
+  /** The box that holds every solid cell, [from, to) per axis; null when nothing is solid. */
+  box: [number, number][] | null
+  /** Evolve runs when its world (the box plus room to grow) has no more cells than this. */
+  nations_max_cells: number
   tiles: Record<Tiling, TileSummary>
   pad: number
   fill: Fill
@@ -55,6 +70,8 @@ export interface ProcMeta {
   max: number
   /** Evolve only: what happened over the whole history. */
   nations?: NationsSummary
+  /** Subdivide only. */
+  subdiv?: SubdivSummary
   /** Evolve with random numbers from Atlas (comet-qrng-v1): where the bytes came from and how many were used. */
   qrng?: QrngSummary
 }
@@ -112,7 +129,8 @@ export interface MeshReport {
   fine_voxel_mm: number
 }
 
-export interface MeshData { vertices: Float32Array; faces: Uint32Array }
+/** `uv` is there when the model carries a material: one UV per vertex, the vertices split along the UV seams. */
+export interface MeshData { vertices: Float32Array; faces: Uint32Array; uv?: Float32Array }
 
 export interface AtlasJobRow {
   job_id: string
@@ -208,12 +226,14 @@ async function binary<M>(path: string, init?: RequestInit) {
   return { meta: JSON.parse(res.headers.get('X-Meta') || '{}') as M, buffer: await res.arrayBuffer() }
 }
 
-function decodeMesh(buffer: ArrayBuffer): MeshData {
+function decodeMesh(buffer: ArrayBuffer, uv = false): MeshData {
   const head = new DataView(buffer)
   const nv = head.getUint32(0, true), nf = head.getUint32(4, true)
+  const faces = 8 + nv * (uv ? 20 : 12)
   return {
     vertices: new Float32Array(buffer, 8, nv * 3),
-    faces: new Uint32Array(buffer, 8 + nv * 12, nf * 3),
+    faces: new Uint32Array(buffer, faces, nf * 3),
+    ...(uv ? { uv: new Float32Array(buffer, 8 + nv * 12, nv * 2) } : {}),
   }
 }
 
@@ -256,7 +276,19 @@ export interface ProcessParams {
   device?: 'emu' | 'qpu'
   /** qrng: evolve from the pool this Atlas job returned (kept on this computer) instead of asking for a new one. */
   qrng_job?: string
+  /** Subdivide: regions (qubits), generations, cage cells across, extrusion amount, interpolation, decay per generation, entanglement, blend between regions. */
+  sub_k?: number
+  generations?: number
+  cells?: number
+  amount?: number
+  interp?: number
+  decay?: number
+  entangle?: number
+  blend?: number
 }
+export type ExportFormat = 'stl' | 'obj' | 'ply' | 'glb'
+/** What Export writes: the file formats, the colour of a material where the format holds it, and the settings file. */
+export interface ExportOptions { formats: ExportFormat[]; material: boolean; sidecar: boolean }
 export interface MeshParams {
   method: 'threshold' | 'advect'
   level: number
@@ -301,8 +333,15 @@ export const api = {
     return (await request('/api/model/upload', { method: 'POST', body: form })).json() as Promise<ModelInfo>
   },
   modelMesh: async () => {
-    const { meta, buffer } = await binary<{ model_id: number }>('/api/model/mesh')
-    return { meta, mesh: decodeMesh(buffer) }
+    const { meta, buffer } = await binary<{ model_id: number; uv?: boolean }>('/api/model/mesh?uv=1')
+    return { meta, mesh: decodeMesh(buffer, !!meta.uv) }
+  },
+  /** The base colour map of the model's material, as an image. */
+  texture: async (): Promise<Blob> => (await request('/api/material/texture')).blob(),
+
+  material: async (which: 'input' | 'processed', n?: number): Promise<ColourGrid> => {
+    const { meta, buffer } = await binary<{ n: number }>(`/api/material/${which}${n ? `?n=${n}` : ''}`)
+    return { n: meta.n, data: new Uint8Array(buffer) }
   },
 
   voxelize: (p: VoxelizeParams, signal?: AbortSignal) => postJSON<GridInfo>('/api/voxelize', p, signal),
@@ -325,7 +364,7 @@ export const api = {
     const { meta, buffer } = await binary<MeshReport>('/api/mesh', post(p, signal))
     return { report: meta, mesh: decodeMesh(buffer) }
   },
-  export: (p: MeshParams) => postJSON<{ file: string; folder: string; report: MeshReport }>('/api/export', p),
+  export: (p: MeshParams & Partial<ExportOptions>) => postJSON<{ file: string; files?: string[]; folder: string; report: MeshReport; painted?: string | null }>('/api/export', p),
   downloadUrl: (file: string) => (IN_BROWSER && savedFile(file)) || `/api/download/${encodeURIComponent(file)}`,
 
   /** Evolve: the territory at the end of `turn` (0 = founding), expanded to n³ bytes of owner + 1 (0 = empty). */
@@ -362,7 +401,9 @@ export interface NationTurn {
   /** Voxels held at the end of the turn (0 = gone). */
   size: number[]
   /** Not on the founding record (turn 0). */
-  asked?: (NationAsk | null)[]
+  asked?: (NationAsk | SubdivAsk | null)[]
+  /** Subdivide: the weights each region's measurement gave this generation. */
+  weights?: SubdivWeights[]
   /** Chance of answering yes before the measurement. */
   odds?: (number | null)[]
   said?: (boolean | null)[]

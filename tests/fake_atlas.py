@@ -1,11 +1,11 @@
-"""本地假的 Atlas 服务。
+"""A local fake Atlas service.
 
-没有 API key 时，用它把「提交 → 轮询 → 取结果」整条路径走一遍：接口路径、
-认证方式、错误体的格式都照 https://api.mothquantum.com/openapi.json 写，
-结果用本地模拟器算。它只接受下面这个测试用的 key。
+Without an API key, it lets the whole submit → poll → fetch result path be walked: endpoint paths,
+authentication and the format of error bodies all follow https://api.mothquantum.com/openapi.json ,
+and results are computed with the local emulator. It accepts only the test key below.
 
-comet-qrng-v1（量子随机数）的返回结构照 2026-10-05 在真实服务上见到的写（比它在 OpenAPI 里的说明
-多了 entropy_report，少了 certificate），数值是编的。
+The response structure of comet-qrng-v1 (quantum random numbers) follows what was seen on the real service on 2026-10-05 (compared with its OpenAPI description
+it has entropy_report and lacks certificate); the numbers are made up.
 """
 import os
 import sys
@@ -39,14 +39,14 @@ def stamp(seconds):
 
 class FakeAtlas:
     def __init__(self, port=0):
-        self.bare_result = False      # True：结果直接是嵌套列表；False：{"output": [...]}
-        self.fail_jobs = False        # True：任务进入 failed
-        self.polls_needed = 3         # 第几次查询状态时完成
-        self.max_values = None        # 结果超过这么多个数就失败，模拟真实服务约 2 MB 的上限
-        self.throttle = 0             # 接下来这么多次提交返回 429
-        self.stale_list = False       # True：任务列表里的状态停在 queued，模拟列表比实时状态慢
-        self.qrng_bytes = None        # comet-qrng 最多给这么多字节，模拟「能提取的熵不够」；None：要多少给多少
-        self.gate_qpu = False         # True：账户没有在真芯片上跑的权限，mode=qpu 会被拒绝
+        self.bare_result = False      # True: the result is a bare nested list; False: {"output": [...]}
+        self.fail_jobs = False        # True: jobs go to failed
+        self.polls_needed = 3         # which status query the job finishes on
+        self.max_values = None        # a result with more numbers than this fails, imitating the real service's limit of about 2 MB
+        self.throttle = 0             # this many of the next submissions return 429
+        self.stale_list = False       # True: the state in the job list stays at queued, imitating a list that lags the live state
+        self.qrng_bytes = None        # comet-qrng gives at most this many bytes, imitating too little extractable entropy; None: as many as asked
+        self.gate_qpu = False         # True: the account may not run on a real chip, and mode=qpu is refused
         self.submits = 0
         self.jobs = {}
         self.app = self._build()
@@ -61,7 +61,7 @@ class FakeAtlas:
         self.server.shutdown()
 
     def add_job(self, engine_id="blur-core-v1", status="completed", age=3600, owner=ACCOUNT, error=None):
-        """放一个不是本应用提交的任务（比如在 Atlas 网页上跑的），age 秒之前提交。"""
+        """Add a job this app did not submit (run on the Atlas website, say), submitted age seconds ago."""
         job_id = str(uuid.uuid4())
         created = time.time() - age
         self.jobs[job_id] = {"params": None, "values": None, "polls": 0, "engine_id": engine_id,
@@ -135,7 +135,7 @@ class FakeAtlas:
 
         @app.get("/api/v1/jobs")
         def list_jobs():
-            """新的在前；cursor 就是下一页从第几个开始。"""
+            """Newest first; cursor is the index the next page starts from."""
             limit = min(max(request.args.get("limit", 50, type=int), 1), 200)
             start = request.args.get("cursor", 0, type=int)
             order = sorted(self.jobs.items(), key=lambda kv: kv[1]["created"], reverse=True)
@@ -154,7 +154,7 @@ class FakeAtlas:
             job = self.jobs.get(job_id)
             if job is None:
                 return problem(404, "Not Found", "no such job")
-            if job["params"] is None:                 # add_job() 放进来的：状态是定好的
+            if job["params"] is None:                 # put in by add_job(): its state is fixed
                 body = {"job_id": job_id, "engine_id": job["engine_id"], "status": job["status"],
                         "submitted_at": stamp(job["created"]), "updated_at": stamp(job["updated"])}
                 if job["error"]:
@@ -166,10 +166,10 @@ class FakeAtlas:
                     "submitted_at": stamp(job["created"]), "updated_at": stamp(job["updated"])}
             if job["polls"] < self.polls_needed:
                 body["status"] = "queued" if job["polls"] == 1 else "running"
-                # 真实服务运行中的 step 叫什么没有见过，这里的名字是编的
+                # what the real service calls the step of a running job has not been seen; the names here are made up
                 body["progress"] = {"step": "simulate", "detail": "Simulating the circuit"}
             elif self.max_values and job["values"] is not None and job["values"].size > self.max_values:
-                body["status"] = "failed"       # 真实服务就是这样：先接受任务，交结果时才失败
+                body["status"] = "failed"       # the real service does this: it accepts the job and fails only when delivering the result
                 body["error"] = {"type": "ApplicationError", "retryable": False, "message": TOO_LARGE}
             elif self.fail_jobs:
                 body["status"] = "failed"

@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quantum Sculptor</title>
   <script>
-    // 先定主题，避免页面闪一下
+    // set the theme first, so the page does not flash
     (function () {
       var t = null;
       try { t = localStorage.getItem('quantum-sculpting-theme'); } catch (e) {}
@@ -34,13 +34,13 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-name">Quantum Sculptor</span>
-      <span class="brand-sub">体素 × Quantum Blur Core</span>
+      <span class="brand-sub">Voxels × Quantum Blur Core</span>
     </div>
     <div class="topbar-actions">
       <button type="button" id="key-button" class="btn btn-sm btn-secondary">
-        <span class="dot" id="key-dot"></span><span id="key-label">设置 API key</span>
+        <span class="dot" id="key-dot"></span><span id="key-label">Set API Key</span>
       </button>
-      <button type="button" id="theme-button" class="btn btn-sm btn-tertiary btn-square" aria-label="切换浅色或深色">
+      <button type="button" id="theme-button" class="btn btn-sm btn-tertiary btn-square" aria-label="Switch between light and dark">
         <svg class="icon icon-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
         <svg class="icon icon-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.2A5.5 5.5 0 0 1 6.8 2.5a5.5 5.5 0 1 0 6.7 6.7Z"/></svg>
       </button>
@@ -48,31 +48,31 @@
   </header>
 
   <div class="panels">
-  <aside class="sidebar" aria-label="流程">
+  <aside class="sidebar" aria-label="Pipeline">
 
     <section class="card" id="step-model">
-      <header class="card-head"><span class="step-no">01</span><h2>模型</h2></header>
+      <header class="card-head"><span class="step-no">01</span><h2>Model</h2></header>
       <div class="row">
-        <button type="button" id="pick-file" class="btn btn-sm btn-primary">选择模型文件</button>
-        <button type="button" id="use-test-cup" class="btn btn-sm btn-secondary">使用测试杯子</button>
+        <button type="button" id="pick-file" class="btn btn-sm btn-primary">Choose Model File</button>
+        <button type="button" id="use-test-cup" class="btn btn-sm btn-secondary">Use Test Cup</button>
         <input type="file" id="file-input" hidden accept=".stl,.obj,.ply,.glb,.off">
       </div>
-      <p class="help">支持 .stl、.obj、.ply、.glb、.off，也可以把文件拖进预览窗口。</p>
+      <p class="help">Supports .stl, .obj, .ply, .glb and .off. A file can also be dragged into the preview.</p>
       <div class="field" id="model-list-field" hidden>
-        <label for="model-select">已经在 input/ 里的模型</label>
+        <label for="model-select">Models already in input/</label>
         <div class="select-wrap">
           <select id="model-select" class="select select-sm"></select>
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </div>
       </div>
       <div class="field">
-        <label for="up-select">模型里朝上的轴</label>
+        <label for="up-select">Up axis in the model</label>
         <div class="select-wrap">
           <select id="up-select" class="select select-sm">
-            <option value="+z">+Z（3D 打印常用）</option>
-            <option value="+y" selected>+Y（Blender、glTF 导出常用）</option>
+            <option value="+z">+Z (common for 3D printing)</option>
+            <option value="+y" selected>+Y (common for Blender and glTF exports)</option>
             <option value="+x">+X</option>
-            <option value="-z">−Z（上下颠倒）</option>
+            <option value="-z">−Z (upside down)</option>
             <option value="-y">−Y</option>
             <option value="-x">−X</option>
           </select>
@@ -84,9 +84,9 @@
     </section>
 
     <section class="card" id="step-voxel">
-      <header class="card-head"><span class="step-no">02</span><h2>体素化</h2></header>
+      <header class="card-head"><span class="step-no">02</span><h2>Voxelise</h2></header>
       <div class="field">
-        <span class="field-label" id="n-label">网格尺寸</span>
+        <span class="field-label" id="n-label">Grid size</span>
         <div class="segmented block" role="radiogroup" aria-labelledby="n-label" id="n-seg">
           <button type="button" role="radio" data-value="16" aria-checked="false">16³</button>
           <button type="button" role="radio" data-value="32" aria-checked="false">32³</button>
@@ -96,81 +96,81 @@
         </div>
       </div>
       <div class="field">
-        <label for="fill-select">内部</label>
+        <label for="fill-select">Interior</label>
         <div class="select-wrap">
           <select id="fill-select" class="select select-sm">
-            <option value="holes">填满封闭的内部</option>
-            <option value="capped" selected>先封住底部再填（底部敞开的扫描模型）</option>
-            <option value="none">不填，只要外壳</option>
+            <option value="holes">Fill the closed interior</option>
+            <option value="capped" selected>Close the bottom, then fill (scans open underneath)</option>
+            <option value="none">No fill, shell only</option>
           </select>
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </div>
       </div>
       <div class="field">
-        <label for="values-select">格子里的数</label>
+        <label for="values-select">Cell values</label>
         <div class="select-wrap">
           <select id="values-select" class="select select-sm">
-            <option value="coverage">覆盖率：格子被占了多少就是多少（更准）</option>
-            <option value="binary">0 或 1：表面碰到的格子都算实心</option>
+            <option value="coverage">Coverage: each cell holds how much of it is occupied (more accurate)</option>
+            <option value="binary">0 or 1: every cell the surface touches counts as solid</option>
           </select>
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </div>
         <p class="help" id="values-help"></p>
       </div>
       <div class="field">
-        <label for="pad-input">四周留白（格）</label>
+        <label for="pad-input">Padding all round (cells)</label>
         <input type="number" id="pad-input" class="input input-sm mono" min="0" max="6" step="1" value="2">
       </div>
       <dl class="stats" id="grid-stats" hidden></dl>
     </section>
 
     <section class="card" id="step-process">
-      <header class="card-head"><span class="step-no">03</span><h2>量子处理</h2></header>
+      <header class="card-head"><span class="step-no">03</span><h2>Quantum Processing</h2></header>
       <div class="field">
-        <div class="segmented block" role="radiogroup" aria-label="处理方式" id="mode-seg">
-          <button type="button" role="radio" data-value="gaussian" aria-checked="false">高斯替身</button>
-          <button type="button" role="radio" data-value="emulator" aria-checked="false">本地模拟</button>
+        <div class="segmented block" role="radiogroup" aria-label="Processing mode" id="mode-seg">
+          <button type="button" role="radio" data-value="gaussian" aria-checked="false">Gaussian stand-in</button>
+          <button type="button" role="radio" data-value="emulator" aria-checked="false">Local emulation</button>
           <button type="button" role="radio" data-value="atlas" aria-checked="false">Atlas</button>
-          <button type="button" role="radio" data-value="nations" aria-checked="true">演化</button>
+          <button type="button" role="radio" data-value="nations" aria-checked="true">Evolve</button>
         </div>
         <p class="help" id="mode-help"></p>
       </div>
 
       <div id="gaussian-params" class="group" hidden>
         <div class="field">
-          <div class="field-head"><label for="sigma">模糊半径 sigma</label><output id="sigma-out" class="mono"></output></div>
+          <div class="field-head"><label for="sigma">Blur radius sigma</label><output id="sigma-out" class="mono"></output></div>
           <input type="range" class="slider" id="sigma" min="0.3" max="3" step="0.1" value="1">
         </div>
       </div>
 
       <div id="nations-params" class="group" hidden>
         <div class="field">
-          <div class="field-head"><label for="nations-k">国家数</label><output id="nations-k-out" class="mono"></output></div>
+          <div class="field-head"><label for="nations-k">Nations</label><output id="nations-k-out" class="mono"></output></div>
           <input type="range" class="slider" id="nations-k" min="3" max="16" step="1" value="12">
         </div>
         <div class="field">
-          <div class="field-head"><label for="nations-turns">回合数</label><output id="nations-turns-out" class="mono"></output></div>
+          <div class="field-head"><label for="nations-turns">Turns</label><output id="nations-turns-out" class="mono"></output></div>
           <input type="range" class="slider" id="nations-turns" min="5" max="300" step="5" value="60">
         </div>
         <div class="field">
-          <div class="field-head"><label for="nations-spread">能长多远（占网格的 %）</label><output id="nations-spread-out" class="mono"></output></div>
+          <div class="field-head"><label for="nations-spread">How far it can grow (% of the grid)</label><output id="nations-spread-out" class="mono"></output></div>
           <input type="range" class="slider" id="nations-spread" min="0" max="8" step="0.5" value="4">
-          <p class="help">筑的墙、长出来的角，最多离原来的表面这么远。设成 0 就只有吞并、裂缝、逃离和萎缩。</p>
+          <p class="help">Walls built and horns grown reach at most this far from the original surface. At 0 there is only annexing, cracks, fleeing and withering.</p>
         </div>
-        <label class="toggle"><input type="checkbox" class="switch" id="nations-grooves"><span>最后在国界上刻一道沟</span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="nations-grooves"><span>Carve a groove along the borders at the end</span></label>
         <div class="field">
-          <span class="field-label" id="source-label">随机数从哪来</span>
+          <span class="field-label" id="source-label">Source of random numbers</span>
           <div class="segmented block" role="radiogroup" aria-labelledby="source-label" id="source-seg">
-            <button type="button" role="radio" data-value="local" aria-checked="false">本机</button>
-            <button type="button" role="radio" data-value="qrng" aria-checked="true">Atlas 量子随机数</button>
+            <button type="button" role="radio" data-value="local" aria-checked="false">This computer</button>
+            <button type="button" role="radio" data-value="qrng" aria-checked="true">Atlas quantum random numbers</button>
           </div>
           <p class="help" id="source-help"></p>
         </div>
         <div class="field" id="device-field" hidden>
-          <span class="field-label" id="device-label">在哪里测量</span>
+          <span class="field-label" id="device-label">Where to measure</span>
           <div class="segmented block" role="radiogroup" aria-labelledby="device-label" id="device-seg">
-            <button type="button" role="radio" data-value="emu" aria-checked="false">模拟器</button>
-            <button type="button" role="radio" data-value="qpu" aria-checked="true">真芯片</button>
+            <button type="button" role="radio" data-value="emu" aria-checked="false">Emulator</button>
+            <button type="button" role="radio" data-value="qpu" aria-checked="true">Real chip</button>
           </div>
           <p class="help" id="device-help"></p>
         </div>
@@ -178,33 +178,33 @@
 
       <div id="quantum-params" class="group">
         <div class="field">
-          <div class="field-head"><label for="strength">强度 strength</label><output id="strength-out" class="mono"></output></div>
+          <div class="field-head"><label for="strength">Strength</label><output id="strength-out" class="mono"></output></div>
           <input type="range" class="slider" id="strength" min="0" max="1" step="0.01" value="0.3">
         </div>
         <div class="field">
-          <div class="field-head"><label for="reach">扩散范围 reach</label><output id="reach-out" class="mono"></output></div>
+          <div class="field-head"><label for="reach">Reach</label><output id="reach-out" class="mono"></output></div>
           <input type="range" class="slider" id="reach" min="0" max="1" step="0.01" value="0">
         </div>
         <div class="field-row">
           <div class="field">
-            <label for="style-select">旋转门 style</label>
+            <label for="style-select">Rotation gate style</label>
             <div class="select-wrap">
               <select id="style-select" class="select select-sm">
-                <option value="x">x（Rx）</option>
-                <option value="y">y（Ry）</option>
-                <option value="xy">xy（先 Rx 再 Ry）</option>
-                <option value="yx">yx（先 Ry 再 Rx）</option>
+                <option value="x">x (Rx)</option>
+                <option value="y">y (Ry)</option>
+                <option value="xy">xy (Rx then Ry)</option>
+                <option value="yx">yx (Ry then Rx)</option>
               </select>
               <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
             </div>
           </div>
           <div class="field">
-            <label for="shots-input">测量次数 shots</label>
-            <input type="number" id="shots-input" class="input input-sm mono" min="1" step="1000" placeholder="精确">
+            <label for="shots-input">Shots</label>
+            <input type="number" id="shots-input" class="input input-sm mono" min="1" step="1000" placeholder="exact">
           </div>
         </div>
         <div class="field">
-          <span class="field-label" id="axes-label">模糊方向 axes</span>
+          <span class="field-label" id="axes-label">Blur axes</span>
           <div class="checks" role="group" aria-labelledby="axes-label">
             <label class="check-item"><input type="checkbox" class="check" id="axis-0" checked><span>X</span></label>
             <label class="check-item"><input type="checkbox" class="check" id="axis-1" checked><span>Y</span></label>
@@ -214,68 +214,68 @@
       </div>
 
       <div class="field" id="tiling-field" hidden>
-        <span class="field-label" id="tiling-label">分块方式</span>
+        <span class="field-label" id="tiling-label">Tiling</span>
         <div class="segmented block" role="radiogroup" aria-labelledby="tiling-label" id="tiling-seg">
-          <button type="button" role="radio" data-value="cube" aria-checked="true">立方块</button>
-          <button type="button" role="radio" data-value="layers" aria-checked="false">水平层</button>
+          <button type="button" role="radio" data-value="cube" aria-checked="true">Cubes</button>
+          <button type="button" role="radio" data-value="layers" aria-checked="false">Horizontal layers</button>
         </div>
         <p class="help" id="tiling-help"></p>
       </div>
 
       <div class="field">
-        <label for="run-input">实验名</label>
+        <label for="run-input">Experiment name</label>
         <input type="text" id="run-input" class="input input-sm mono" value="run1" maxlength="40" spellcheck="false" autocomplete="off">
-        <p class="help">用在缓存和导出的文件名里。想把同一组参数再提交一次，就换个名字。</p>
+        <p class="help">Used in cache and export file names. To submit the same settings again, change the name.</p>
       </div>
 
       <div id="atlas-actions" class="group" hidden>
         <p class="help" id="atlas-jobs-note" hidden></p>
         <div class="row">
-          <button type="button" id="submit-atlas" class="btn btn-sm btn-secondary">提交到 Atlas</button>
+          <button type="button" id="submit-atlas" class="btn btn-sm btn-secondary">Submit to Atlas</button>
         </div>
         <p class="status-line" id="atlas-status" hidden></p>
-        <p class="help" id="atlas-stale-note" hidden>下面显示的还不是这组参数在 Atlas 上的结果，提交后才会更新。</p>
+        <p class="help" id="atlas-stale-note" hidden>What is shown below is not yet the Atlas result for these settings; it updates after submitting.</p>
       </div>
 
       <div id="qrng-actions" class="group" hidden>
         <div class="row">
-          <button type="button" id="start-run" class="btn btn-sm btn-secondary">开始运行</button>
+          <button type="button" id="start-run" class="btn btn-sm btn-secondary">Run on Atlas</button>
         </div>
         <p class="status-line" id="qrng-status" hidden></p>
-        <p class="help" id="qrng-stale-note" hidden>下面显示的还不是用 Atlas 的随机数演化出来的，点「开始运行」后才会更新。</p>
+        <p class="help" id="qrng-stale-note" hidden>What is shown below was not yet evolved with Atlas random numbers; it updates after Run on Atlas.</p>
       </div>
 
       <dl class="stats" id="process-stats" hidden></dl>
     </section>
 
     <section class="card" id="step-mesh">
-      <header class="card-head"><span class="step-no">04</span><h2>转回模型</h2></header>
+      <header class="card-head"><span class="step-no">04</span><h2>Back to a Model</h2></header>
       <div class="field">
-        <div class="field-head"><label for="level">阈值</label><output id="level-out" class="mono"></output></div>
+        <div class="field-head"><label for="level">Level</label><output id="level-out" class="mono"></output></div>
         <input type="range" class="slider" id="level" min="0.05" max="0.95" step="0.01" value="0.18">
-        <p class="help">相对原模型实体的密度，原来的实体是 1。调低会膨胀、粘连；调高会侵蚀、碎裂。</p>
+        <p class="help">Density relative to the original solid, which is 1. Lower swells and fuses; higher erodes and breaks apart.</p>
       </div>
       <div class="field">
-        <span class="field-label" id="method-label">表面怎么来</span>
+        <span class="field-label" id="method-label">How the surface is made</span>
         <div class="segmented block" role="radiogroup" aria-labelledby="method-label" id="method-seg">
-          <button type="button" role="radio" data-value="threshold" aria-checked="false">取阈值</button>
-          <button type="button" role="radio" data-value="advect" aria-checked="true">量子场推动表面</button>
+          <button type="button" role="radio" data-value="threshold" aria-checked="false">Threshold</button>
+          <button type="button" role="radio" data-value="advect" aria-checked="true">Quantum field pushes the surface</button>
         </div>
         <p class="help" id="method-help"></p>
       </div>
 
       <div id="advect-params" class="group" hidden>
         <div class="field">
-          <div class="field-head"><label for="amount">推移量（量子网格的格）</label><output id="amount-out" class="mono"></output></div>
+          <div class="field-head"><label for="amount">Push amount (quantum-grid cells)</label><output id="amount-out" class="mono"></output></div>
           <input type="range" class="slider" id="amount" min="0" max="8" step="0.25" value="6">
         </div>
         <div class="field">
-          <label for="field-select">推动表面的场</label>
+          <label for="field-select">Field that pushes the surface</label>
           <div class="select-wrap">
             <select id="field-select" class="select select-sm">
-              <option value="threshold">朝量子结果靠拢（稳定，量越大越像直接取阈值）</option>
-              <option value="difference">放大差异（不稳定，量大了会碎裂）</option>
-              <option value="gradient">沿密度梯度（矢量速度场，整体向内收）</option>
+              <option value="threshold">Towards the quantum result (stable; more is closer to a plain threshold)</option>
+              <option value="difference">Amplify the difference (unstable; breaks apart at large amounts)</option>
+              <option value="gradient">Along the density gradient (vector velocity field; draws inwards)</option>
             </select>
             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
           </div>
@@ -283,10 +283,10 @@
       </div>
 
       <div class="field">
-        <label for="refine-select">几何细化</label>
+        <label for="refine-select">Geometry refine</label>
         <div class="select-wrap">
           <select id="refine-select" class="select select-sm">
-            <option value="1">×1（和量子网格一样细）</option>
+            <option value="1">×1 (as fine as the quantum grid)</option>
             <option value="2" selected>×2</option>
             <option value="4">×4</option>
             <option value="8">×8</option>
@@ -296,98 +296,98 @@
         <p class="help" id="refine-help"></p>
       </div>
 
-      <h3 class="subhead">体素运算</h3>
+      <h3 class="subhead">Voxel Operations</h3>
       <div class="field-row">
         <div class="field">
-          <label for="vfilter-select">体素平滑</label>
+          <label for="vfilter-select">Voxel smoothing</label>
           <div class="select-wrap">
             <select id="vfilter-select" class="select select-sm">
-              <option value="none">不用</option>
-              <option value="gaussian">高斯</option>
-              <option value="mean">均值</option>
-              <option value="median">中值</option>
-              <option value="curvature">拉普拉斯流（近似曲率流）</option>
+              <option value="none">None</option>
+              <option value="gaussian">Gaussian</option>
+              <option value="mean">Mean</option>
+              <option value="median">Median</option>
+              <option value="curvature">Laplacian flow (approximate curvature flow)</option>
             </select>
             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
           </div>
         </div>
         <div class="field">
-          <div class="field-head"><label for="vwidth">宽度（细格）</label><output id="vwidth-out" class="mono"></output></div>
+          <div class="field-head"><label for="vwidth">Width (fine cells)</label><output id="vwidth-out" class="mono"></output></div>
           <input type="range" class="slider" id="vwidth" min="0.5" max="4" step="0.25" value="2.25">
         </div>
       </div>
       <div class="field">
-        <div class="field-head"><label for="grow">加厚 / 收缩（细格）</label><output id="grow-out" class="mono"></output></div>
+        <div class="field-head"><label for="grow">Thicken / shrink (fine cells)</label><output id="grow-out" class="mono"></output></div>
         <input type="range" class="slider" id="grow" min="-4" max="4" step="0.25" value="0">
       </div>
       <div class="field">
-        <div class="field-head"><label for="close">闭合缝隙（细格）</label><output id="close-out" class="mono"></output></div>
+        <div class="field-head"><label for="close">Close gaps (fine cells)</label><output id="close-out" class="mono"></output></div>
         <input type="range" class="slider" id="close" min="0" max="4" step="0.5" value="1.5">
-        <p class="help">这几项都在体素上做，再取表面，相当于 Houdini 的 VDB Smooth SDF 和 VDB Reshape SDF。</p>
+        <p class="help">These are all done on voxels before the surface is taken, like Houdini's VDB Smooth SDF and VDB Reshape SDF.</p>
       </div>
 
-      <h3 class="subhead">网格</h3>
+      <h3 class="subhead">Mesh</h3>
       <div class="field">
-        <div class="field-head"><label for="smooth">网格平滑次数</label><output id="smooth-out" class="mono"></output></div>
+        <div class="field-head"><label for="smooth">Mesh smoothing passes</label><output id="smooth-out" class="mono"></output></div>
         <input type="range" class="slider" id="smooth" min="0" max="30" step="1" value="19">
       </div>
       <div class="field">
-        <span class="field-label" id="keep-label">碎块</span>
+        <span class="field-label" id="keep-label">Pieces</span>
         <div class="segmented block" role="radiogroup" aria-labelledby="keep-label" id="keep-seg">
-          <button type="button" role="radio" data-value="largest" aria-checked="false">只留最大一块</button>
-          <button type="button" role="radio" data-value="all" aria-checked="true">保留所有大块</button>
+          <button type="button" role="radio" data-value="largest" aria-checked="false">Largest only</button>
+          <button type="button" role="radio" data-value="all" aria-checked="true">All large pieces</button>
         </div>
-        <p class="help">不到 200 个面的碎屑两种方式都会去掉。</p>
+        <p class="help">Crumbs of under 200 faces are removed either way.</p>
       </div>
       <div class="field">
-        <label for="height-input">打印高度（mm）</label>
+        <label for="height-input">Print height (mm)</label>
         <input type="number" id="height-input" class="input input-sm mono" min="5" max="1000" step="1" value="90">
       </div>
       <div class="row">
-        <button type="button" id="export" class="btn btn-sm btn-secondary" disabled>导出 STL</button>
+        <button type="button" id="export" class="btn btn-sm btn-secondary" disabled>Export STL</button>
       </div>
       <p class="help" id="export-result" hidden></p>
     </section>
 
   </aside>
 
-  <aside class="inspector" aria-label="检查">
+  <aside class="inspector" aria-label="Inspector">
     <section class="card" id="saga-card" hidden>
-      <header class="card-head"><h2>国家</h2><output id="saga-turn" class="mono muted"></output></header>
-      <svg class="saga-graph" id="saga-graph" viewBox="0 0 280 280" role="img" aria-label="国家之间的关系"></svg>
-      <p class="help">圆是国家，越大地盘越大。线是关系，越粗越亲，深色的是盟友。红色箭头是这一回合的进攻。虚线圈是已经离开大陆的。</p>
-      <h3 class="subhead">这一回合</h3>
+      <header class="card-head"><h2>Nations</h2><output id="saga-turn" class="mono muted"></output></header>
+      <svg class="saga-graph" id="saga-graph" viewBox="0 0 280 280" role="img" aria-label="Ties between nations"></svg>
+      <p class="help">Circles are nations; larger means more territory. Lines are ties; thicker is closer, and dark ones are allies. Red arrows are this turn's attacks. Dashed circles have left the continent.</p>
+      <h3 class="subhead">This Turn</h3>
       <ul class="saga-list" id="saga-now"></ul>
       <div class="saga-nations" id="saga-nations"></div>
-      <p class="help">每国每回合被问一件事。百分数是测量之前它答「是」的概率，箭头后面是测出来的结果。</p>
-      <h3 class="subhead">大事记</h3>
+      <p class="help">Each nation is asked one thing per turn. The percentage is its chance of a yes before measurement; after the arrow is the measured outcome.</p>
+      <h3 class="subhead">Chronicle</h3>
       <ul class="saga-list saga-log" id="saga-log"></ul>
     </section>
 
     <section class="card">
-      <header class="card-head"><h2>切片</h2><output id="slice-out" class="mono muted"></output></header>
+      <header class="card-head"><h2>Slice</h2><output id="slice-out" class="mono muted"></output></header>
       <div class="slice-frame"><canvas id="slice-canvas" width="280" height="280"></canvas></div>
       <div class="field-row">
-        <div class="segmented" role="radiogroup" aria-label="切片来源" id="slice-source-seg">
-          <button type="button" role="radio" data-value="input" aria-checked="true">输入</button>
-          <button type="button" role="radio" data-value="processed" aria-checked="false" disabled>处理后</button>
+        <div class="segmented" role="radiogroup" aria-label="Slice source" id="slice-source-seg">
+          <button type="button" role="radio" data-value="input" aria-checked="true">Input</button>
+          <button type="button" role="radio" data-value="processed" aria-checked="false" disabled>Processed</button>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="切片方向" id="slice-axis-seg">
+        <div class="segmented" role="radiogroup" aria-label="Slice axis" id="slice-axis-seg">
           <button type="button" role="radio" data-value="0" aria-checked="false">X</button>
           <button type="button" role="radio" data-value="1" aria-checked="false">Y</button>
           <button type="button" role="radio" data-value="2" aria-checked="true">Z</button>
         </div>
       </div>
       <div class="field">
-        <label for="slice-index" class="sr-only">切片位置</label>
+        <label for="slice-index" class="sr-only">Slice position</label>
         <input type="range" class="slider" id="slice-index" min="0" max="31" step="1" value="16">
       </div>
-      <p class="help">和背景的反差越大，数值越大。蓝线是当前阈值的边界。</p>
+      <p class="help">The stronger the contrast with the background, the larger the value. The blue line is the boundary at the current level.</p>
     </section>
 
     <section class="card">
-      <header class="card-head"><h2>打印检查</h2></header>
-      <p class="help" id="report-empty">完成量子处理后，这里会显示导出模型的检查结果。</p>
+      <header class="card-head"><h2>Print Check</h2></header>
+      <p class="help" id="report-empty">After quantum processing, the check results for the exported model appear here.</p>
       <dl class="stats" id="report-stats" hidden></dl>
       <p class="note warn" id="report-note" hidden></p>
     </section>
@@ -396,31 +396,31 @@
 
   <main class="stage">
     <div class="stage-bar">
-      <div class="segmented" role="radiogroup" aria-label="预览内容" id="view-seg">
-        <button type="button" role="radio" data-value="model" aria-checked="true" disabled>原模型</button>
-        <button type="button" role="radio" data-value="voxels" aria-checked="false" disabled>体素</button>
-        <button type="button" role="radio" data-value="processed" aria-checked="false" disabled>处理后</button>
-        <button type="button" role="radio" data-value="result" aria-checked="false" disabled>结果</button>
-        <button type="button" role="radio" data-value="scan" aria-checked="false" disabled>扫描</button>
+      <div class="segmented" role="radiogroup" aria-label="Preview content" id="view-seg">
+        <button type="button" role="radio" data-value="model" aria-checked="true" disabled>Model</button>
+        <button type="button" role="radio" data-value="voxels" aria-checked="false" disabled>Voxels</button>
+        <button type="button" role="radio" data-value="processed" aria-checked="false" disabled>Processed</button>
+        <button type="button" role="radio" data-value="result" aria-checked="false" disabled>Result</button>
+        <button type="button" role="radio" data-value="scan" aria-checked="false" disabled>Scan</button>
       </div>
-      <button type="button" id="reset-view" class="btn btn-sm btn-secondary">重置视角</button>
+      <button type="button" id="reset-view" class="btn btn-sm btn-secondary">Reset View</button>
     </div>
     <div class="viewport" id="viewport">
       <div class="empty" id="empty">
         <svg class="icon icon-24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>
-        <p class="empty-title">从一个模型开始</p>
-        <p class="empty-text">在左侧选择模型文件，或使用测试杯子。也可以把文件拖到这里。</p>
+        <p class="empty-title">Start from a model</p>
+        <p class="empty-text">Choose a model file on the left, or use the test cup. A file can also be dragged here.</p>
       </div>
-      <div class="drop-hint" id="drop-hint" hidden>松开以载入模型</div>
+      <div class="drop-hint" id="drop-hint" hidden>Release to load the model</div>
     </div>
     <div class="scan-bar" id="turn-bar" hidden>
-      <button type="button" id="turn-play" class="btn btn-sm btn-secondary">播放</button>
-      <input type="range" class="slider" id="turn-t" min="0" max="30" step="1" value="30" aria-label="第几回合">
+      <button type="button" id="turn-play" class="btn btn-sm btn-secondary">Play</button>
+      <input type="range" class="slider" id="turn-t" min="0" max="30" step="1" value="30" aria-label="Turn">
       <output id="turn-out" class="mono muted"></output>
     </div>
     <div class="scan-bar" id="scan-bar" hidden>
-      <button type="button" id="scan-play" class="btn btn-sm btn-secondary">播放</button>
-      <input type="range" class="slider" id="scan-z" min="0" max="32" step="1" value="0" aria-label="扫描面的高度">
+      <button type="button" id="scan-play" class="btn btn-sm btn-secondary">Play</button>
+      <input type="range" class="slider" id="scan-z" min="0" max="32" step="1" value="0" aria-label="Height of the scan plane">
       <output id="scan-out" class="mono muted"></output>
     </div>
     <div class="stage-foot">
@@ -429,45 +429,45 @@
     </div>
   </main>
 
-  <section class="jobs" id="jobs" aria-label="Atlas 任务" hidden>
+  <section class="jobs" id="jobs" aria-label="Atlas jobs" hidden>
     <div class="jobs-bar">
       <button type="button" id="jobs-toggle" class="btn btn-sm btn-tertiary" aria-expanded="false" aria-controls="jobs-body">
         <svg class="icon chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
-        <span>Atlas 任务</span>
+        <span>Atlas Jobs</span>
       </button>
       <span class="jobs-summary" id="jobs-summary"></span>
       <div class="jobs-run" id="jobs-run" hidden>
         <span class="jobs-run-text" id="jobs-run-text"></span>
-        <div class="progress" id="jobs-run-bar" role="progressbar" aria-label="这次提交的进度" aria-valuemin="0"><span></span></div>
+        <div class="progress" id="jobs-run-bar" role="progressbar" aria-label="Progress of this submission" aria-valuemin="0"><span></span></div>
       </div>
     </div>
     <div class="jobs-body" id="jobs-body" hidden>
       <div class="jobs-tools">
-        <div class="segmented" role="radiogroup" aria-label="筛选任务" id="jobs-filter-seg">
-          <button type="button" role="radio" data-value="all" aria-checked="true">全部</button>
-          <button type="button" role="radio" data-value="active" aria-checked="false">进行中</button>
-          <button type="button" role="radio" data-value="completed" aria-checked="false">已完成</button>
-          <button type="button" role="radio" data-value="failed" aria-checked="false">失败</button>
+        <div class="segmented" role="radiogroup" aria-label="Filter jobs" id="jobs-filter-seg">
+          <button type="button" role="radio" data-value="all" aria-checked="true">All</button>
+          <button type="button" role="radio" data-value="active" aria-checked="false">Active</button>
+          <button type="button" role="radio" data-value="completed" aria-checked="false">Completed</button>
+          <button type="button" role="radio" data-value="failed" aria-checked="false">Failed</button>
         </div>
         <span class="spacer"></span>
         <p class="status-line" id="jobs-status" hidden></p>
-        <button type="button" id="jobs-refresh" class="btn btn-sm btn-tertiary btn-square" aria-label="刷新任务列表">
+        <button type="button" id="jobs-refresh" class="btn btn-sm btn-tertiary btn-square" aria-label="Refresh the job list">
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 0 1-9.6 3.7M2.5 8a5.5 5.5 0 0 1 9.6-3.7M12.5 1.5v3h-3M3.5 14.5v-3h3"/></svg>
         </button>
       </div>
-      <div class="jobs-table" id="jobs-table" role="table" aria-label="Atlas 任务列表">
+      <div class="jobs-table" id="jobs-table" role="table" aria-label="Atlas job list">
         <div class="jobs-row jobs-head" role="row">
           <span class="jobs-n" role="columnheader">#</span>
-          <span class="jobs-when" role="columnheader">提交</span>
-          <span class="jobs-engine" role="columnheader">引擎</span>
-          <span class="jobs-id" role="columnheader">任务号</span>
-          <span class="jobs-source" role="columnheader">来源</span>
-          <span class="jobs-status" role="columnheader">状态</span>
+          <span class="jobs-when" role="columnheader">Submitted</span>
+          <span class="jobs-engine" role="columnheader">Engine</span>
+          <span class="jobs-id" role="columnheader">Job ID</span>
+          <span class="jobs-source" role="columnheader">Source</span>
+          <span class="jobs-status" role="columnheader">Status</span>
         </div>
         <div id="jobs-list" role="rowgroup"></div>
         <p class="help jobs-empty" id="jobs-empty" hidden></p>
         <div class="jobs-foot" id="jobs-foot" hidden>
-          <button type="button" id="jobs-more" class="btn btn-sm btn-secondary">载入更多</button>
+          <button type="button" id="jobs-more" class="btn btn-sm btn-secondary">Load More</button>
           <span class="help" id="jobs-count"></span>
         </div>
       </div>
@@ -479,7 +479,7 @@
 <dialog class="modal" id="key-modal" aria-labelledby="key-title">
   <form method="dialog" class="modal-body" id="key-form">
     <h2 id="key-title">Atlas API key</h2>
-    <p class="modal-text">key 只保存在这台电脑的用户目录（~/.quantum-sculpting），不会写进项目文件夹，也不会回显在页面上。</p>
+    <p class="modal-text">The key is saved only in the user folder on this computer (~/.quantum-sculpting). It is never written to the project folder and never shown on the page again.</p>
     <p class="note warn" id="key-base-note" hidden></p>
     <div class="field">
       <label for="key-input">API key</label>
@@ -487,11 +487,11 @@
     </div>
     <p class="status-line" id="key-status"></p>
     <div class="row">
-      <button type="button" id="key-save" class="btn btn-primary">保存</button>
-      <button type="button" id="key-test" class="btn btn-secondary">测试连接</button>
-      <button type="button" id="key-clear" class="btn btn-tertiary">清除</button>
+      <button type="button" id="key-save" class="btn btn-primary">Save</button>
+      <button type="button" id="key-test" class="btn btn-secondary">Test Connection</button>
+      <button type="button" id="key-clear" class="btn btn-tertiary">Clear</button>
       <span class="spacer"></span>
-      <button type="submit" class="btn btn-tertiary">关闭</button>
+      <button type="submit" class="btn btn-tertiary">Close</button>
     </div>
   </form>
 </dialog>

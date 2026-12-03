@@ -605,6 +605,8 @@ export class Engine {
       this.orbitTo(35, 22)
       this.tween!.t0 = -1e9
     }
+    // setSize clears the canvas: draw at once, or the view shows one empty frame while a panel is dragged
+    this.renderer.render(this.scene, this.camera)
     this.dirty = true
   }
 
@@ -696,6 +698,30 @@ export class Engine {
     return m
   }
 
+  /** The original model drawn with its own colour map (Material, Beta): used when the mesh carries UVs. */
+  private meshMatT = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, flatShading: false, side: THREE.DoubleSide })
+  setModelTexture(image: ImageBitmap | null) {
+    this.meshMatT.map?.dispose()
+    if (image) {
+      const tex = new THREE.Texture(image)
+      // an ImageBitmap is not flipped on upload, so it is decoded already flipped (see Stage): UV origin is bottom-left
+      tex.flipY = false
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+      tex.generateMipmaps = true
+      tex.minFilter = THREE.LinearMipmapLinearFilter
+      tex.needsUpdate = true
+      this.meshMatT.map = tex
+    } else this.meshMatT.map = null
+    this.meshMatT.needsUpdate = true
+    for (const [key, m] of this.splitMats) if (key.endsWith(this.meshMatT.uuid)) { m.dispose(); this.splitMats.delete(key) }
+    this.apply()
+  }
+
+  /** Show painted meshes under solid shading too (Material, Beta). */
+  private paintShown = false
+  setPaintShown(on: boolean) { if (on !== this.paintShown) { this.paintShown = on; this.apply() } }
+
   /** Material for a layer under the current shading mode (ghost layers get a faint wire). */
   private materialFor(k: LayerName): THREE.Material {
     const inst = k === 'voxels' || k === 'processed'
@@ -703,7 +729,9 @@ export class Engine {
     if (this.shading === 'wire') return inst ? this.wireVox[k] : this.meshWire
     const painted = !inst && !!(this.layers[k] as THREE.Mesh | undefined)?.geometry?.getAttribute('color')
     if (this.shading === 'entangle' && this.ent) return inst ? this.ent[k as 'voxels' | 'processed'] : painted && this.ent.meshV ? this.ent.meshV : this.ent.mesh
-    return inst ? this.voxMats[k] : painted && this.shading === 'value' ? this.meshMatV : this.meshMat
+    const textured = k === 'model' && !!this.meshMatT.map && this.paintShown && !!(this.layers[k] as THREE.Mesh | undefined)?.geometry?.getAttribute('uv')
+    if (textured && (this.shading === 'solid' || this.shading === 'value')) return this.meshMatT
+    return inst ? this.voxMats[k] : painted && (this.shading === 'value' || this.paintShown) ? this.meshMatV : this.meshMat
   }
 
   /** Visibility, materials and scan clipping, after any change. */
@@ -748,6 +776,7 @@ export class Engine {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(data.vertices, 3))
     g.setIndex(new THREE.BufferAttribute(data.faces, 1))
+    if (data.uv) g.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2))
     // normals averaged over the faces round each vertex: the surface shades smooth (setFacets turns
     // the faces back on)
     g.computeVertexNormals()
@@ -1124,7 +1153,7 @@ export class Engine {
 
   /** Shade meshes by their faces (each triangle flat) or smooth across them. */
   setFacets(on: boolean) {
-    for (const m of [this.meshMat, this.meshMatV]) { if (m.flatShading !== on) { m.flatShading = on; m.needsUpdate = true } }
+    for (const m of [this.meshMat, this.meshMatV, this.meshMatT]) { if (m.flatShading !== on) { m.flatShading = on; m.needsUpdate = true } }
     this.dirty = true
   }
 

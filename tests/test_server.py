@@ -1,6 +1,6 @@
-"""把界面会调用的每个接口走一遍，Atlas 那条路径对着本地假服务跑。
+"""Walk through every endpoint the interface calls; the Atlas path runs against a local fake service.
 
-所有文件都写到临时目录，不会碰项目里的 input/、grids/、output/ 和真实的 API key。
+Every file is written to a temporary folder, never touching the project's input/, grids/, output/ or the real API key.
 """
 import io
 import json
@@ -61,7 +61,7 @@ class ServerTest(unittest.TestCase):
         self.fake.max_values, self.fake.throttle, self.fake.polls_needed = None, 0, 3
         self.fake.stale_list = False
         self.fake.qrng_bytes, self.fake.gate_qpu = None, False
-        for old in server.GRIDS.glob("atlas_qrng_*.json"):        # 上一个测试留下的随机字节和没等完的任务
+        for old in server.GRIDS.glob("atlas_qrng_*.json"):        # random bytes and unfinished jobs left by the previous test
             old.unlink()
         (server.HOME / "limits.json").unlink(missing_ok=True)
         self.c.delete("/api/key")
@@ -69,12 +69,12 @@ class ServerTest(unittest.TestCase):
     def post(self, path, data=None, expect=200):
         r = self.c.post(path, json=data or {})
         if r.status_code != expect:
-            self.fail(f"{path} → {r.status_code}（期望 {expect}）：{r.get_data()[:300].decode('utf-8', 'replace')}")
+            self.fail(f"{path} → {r.status_code} (expected {expect}): {r.get_data()[:300].decode('utf-8', 'replace')}")
         return r
 
     @staticmethod
     def unpack(response):
-        """把紧凑格式（有东西的盒子、每个数一个字节）还原成整块，和界面做的一样。"""
+        """Restore the compact format (the box that holds something, one byte per number) to the whole block, as the interface does."""
         meta = json.loads(response.headers["X-Meta"])
         full = np.zeros((meta["n"],) * 3, dtype=np.float32)
         box = tuple(slice(a, b) for a, b in meta["box"])
@@ -91,9 +91,9 @@ class ServerTest(unittest.TestCase):
             if job["status"] != "running":
                 return job
             time.sleep(0.02)
-        self.fail("Atlas 任务一直没有结束")
+        self.fail("The Atlas job never finished")
 
-    # ── 本地流程 ──
+    # ── Local pipeline ──
 
     def test_full_local_flow(self):
         model = self.post("/api/model/test-cup").get_json()
@@ -109,7 +109,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((grid["n"], grid["total"]), (32, 32 ** 3))
         self.assertEqual(grid["tiles"]["cube"], {"shape": [32, 32, 32], "jobs": 1, "total": 1})
         self.assertGreater(grid["solid"], 500)
-        # 原模型经过 transform 应该正好落在实体格子的范围里
+        # after transform the original model should land exactly within the range of the solid cells
         t = np.array(grid["transform"])
         placed = (np.c_[verts, np.ones(len(verts))] @ t.T)[:, :3]
         self.assertGreaterEqual(placed.min(), 1.4)
@@ -136,7 +136,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(report["faces"], len(faces))
         self.assertTrue(report["watertight"])
         self.assertAlmostEqual(report["extents"][2], 120, delta=0.2)
-        self.assertTrue(-1 <= verts.min() and verts.max() <= 32, "预览模型应该在网格坐标里")
+        self.assertTrue(-1 <= verts.min() and verts.max() <= 32, "the preview model should be in grid coordinates")
 
         out = self.post("/api/export", {"level": 0.4, "smooth": 5, "height": 120}).get_json()
         self.assertEqual(out["file"], "r_1_emulator_n32_L040.stl")
@@ -144,6 +144,10 @@ class ServerTest(unittest.TestCase):
         self.assertAlmostEqual(float(exported.extents[2]), 120, delta=0.2)
         sidecar = json.loads((server.OUTPUT / "r_1_emulator_n32_L040.json").read_text(encoding="utf-8"))
         self.assertEqual(sidecar["process"]["params"]["strength"], 0.3)
+        # formats can be chosen, and the settings file left out
+        some = self.post("/api/export", {"level": 0.4, "smooth": 5, "height": 120, "formats": ["obj", "glb", "bogus"], "sidecar": False}).get_json()
+        self.assertEqual(some["files"], ["r_1_emulator_n32_L040.obj", "r_1_emulator_n32_L040.glb"])
+        self.assertAlmostEqual(float(pipeline.load_mesh(server.OUTPUT / some["files"][1]).extents[2]), 120, delta=0.2)
         r = self.c.get(f"/api/download/{out['file']}")
         self.assertEqual(r.status_code, 200)
         r.close()
@@ -174,9 +178,9 @@ class ServerTest(unittest.TestCase):
 
     def test_upload_and_orient(self):
         stl = pipeline.make_test_cup().export(file_type="stl")
-        r = self.c.post("/api/model/upload", data={"file": (io.BytesIO(stl), "我的 杯子.stl"), "up": "+z"})
+        r = self.c.post("/api/model/upload", data={"file": (io.BytesIO(stl), "été tasse.stl"), "up": "+z"})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
-        self.assertEqual(r.get_json()["name"], "我的_杯子")
+        self.assertEqual(r.get_json()["name"], "été_tasse")
         self.assertAlmostEqual(r.get_json()["extents"][2], 90, delta=0.5)
         turned = self.post("/api/model/orient", {"up": "+y"}).get_json()
         self.assertAlmostEqual(turned["extents"][1], 90, delta=0.5)
@@ -218,22 +222,22 @@ class ServerTest(unittest.TestCase):
         binary = self.post("/api/voxelize", {"n": 32, "values": "binary"}).get_json()
         info = self.post("/api/voxelize", {"n": 32, "values": "coverage"}).get_json()
         self.assertEqual((binary["values"], info["values"]), ("binary", "coverage"))
-        self.assertLess(info["solid"], 0.8 * binary["solid"], "薄壁杯子在 0/1 体素化下胖了不少")
+        self.assertLess(info["solid"], 0.8 * binary["solid"], "a thin-walled cup gets much fatter under 0/1 voxelising")
         grid = np.frombuffer(self.c.get("/api/grid/input").data, dtype="<f4")
-        self.assertTrue(((grid > 0.05) & (grid < 0.95)).any(), "应该有不是 0 也不是 1 的格子")
+        self.assertTrue(((grid > 0.05) & (grid < 0.95)).any(), "there should be cells that are neither 0 nor 1")
         np.testing.assert_allclose(self.unpack(self.c.get("/api/grid/input?compact=1")).ravel(), grid, atol=1 / 255)
 
         self.post("/api/process", {"mode": "emulator", "strength": 0.3})
         plain = json.loads(self.post("/api/mesh", {"level": 0.5}).headers["X-Meta"])
-        # 杯壁只有一格多厚，模糊之后大多低于 0.5；阈值放低一些，推移量也小一些
+        # the cup wall is just over one cell thick and mostly falls below 0.5 after the blur; use a lower level and a smaller push
         moved = json.loads(self.post("/api/mesh", {"method": "advect", "refine": 4, "amount": 0.5,
                                                    "level": 0.3}).headers["X-Meta"])
         self.assertEqual(moved["field"], "threshold")
         gone = self.post("/api/mesh", {"method": "advect", "refine": 4, "amount": 0.5, "grow": -8}, expect=400)
-        self.assertIn("表面消失了", gone.get_json()["error"])
+        self.assertIn("surface vanished", gone.get_json()["error"])
         self.assertGreater(moved["faces"], plain["faces"])
 
-        # 小数也能交给 Atlas
+        # fractions can be handed to Atlas too
         job = self.wait_for_job(self.post("/api/process", {"mode": "atlas", "run": "cover"}).get_json()["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
         sent = np.array(list(self.fake.jobs.values())[-1]["params"]["values"])
@@ -246,14 +250,14 @@ class ServerTest(unittest.TestCase):
         plain = json.loads(self.post("/api/mesh", {"level": 0.5}).headers["X-Meta"])
         self.assertEqual((plain["method"], plain["refine"]), ("threshold", 1))
 
-        # 没有推移量时，「推动表面」给出的就是原模型本身，只是更细
+        # with no push amount, Push Surface gives the original model itself, only finer
         r = self.post("/api/mesh", {"method": "advect", "refine": 4, "amount": 0})
         still = json.loads(r.headers["X-Meta"])
         verts, faces = parse_mesh(r.data)
         self.assertTrue(still["watertight"])
         self.assertEqual((still["method"], still["refine"], still["fine_voxel_mm"] < still["voxel_mm"]),
                          ("advect", 4, True))
-        self.assertTrue(-1 <= verts.min() and verts.max() <= 32, "预览模型应该在量子网格坐标里")
+        self.assertTrue(-1 <= verts.min() and verts.max() <= 32, "the preview model should be in quantum-grid coordinates")
         self.assertAlmostEqual(still["extents"][0] / still["extents"][2], 80 / 90, delta=0.03)
         self.assertGreater(len(faces), 4 * plain["faces"])
 
@@ -278,10 +282,10 @@ class ServerTest(unittest.TestCase):
         self.post("/api/mesh", {"grow": -8.0}, expect=400)
         self.post("/api/voxelize", {"n": 64})
         self.post("/api/process", {"mode": "gaussian"})
-        self.post("/api/mesh", {"refine": 8}, expect=400)          # 64 × 8 超过 256
+        self.post("/api/mesh", {"refine": 8}, expect=400)          # 64 × 8 is over 256
 
     def test_helpful_errors(self):
-        self.assertIn("模型", self.post("/api/voxelize", expect=400).get_json()["error"])
+        self.assertIn("model", self.post("/api/voxelize", expect=400).get_json()["error"])
         self.post("/api/process", {"mode": "emulator"}, expect=400)
         self.post("/api/model/orient", {"up": "+y"}, expect=400)
         self.post("/api/model/test-cup")
@@ -365,13 +369,13 @@ class ServerTest(unittest.TestCase):
         out = self.post("/api/export", {"level": 0.4}).get_json()
         self.assertEqual(out["file"], "q1_atlas_n32_L040.stl")
 
-        # 同样的参数再来一次：读缓存，不再提交
+        # the same settings again: read from the cache, nothing submitted
         again = self.post("/api/process", body).get_json()
         self.assertEqual(again["status"], "done")
         self.assertTrue(again["meta"]["cached"])
         self.assertEqual(self.fake.submits, before + 1)
 
-        # 换个实验名：重新提交
+        # another experiment name: submitted again
         job = self.post("/api/process", {**body, "run": "q2"}).get_json()
         self.assertEqual(self.wait_for_job(job["job_id"])["status"], "done")
         self.assertEqual(self.fake.submits, before + 2)
@@ -390,7 +394,7 @@ class ServerTest(unittest.TestCase):
         for sent in list(self.fake.jobs.values())[-4:]:
             self.assertEqual(np.array(sent["params"]["values"]).shape, (32, 32, 64))
 
-        # 拼起来的结果应该和本地按同样方式分块的模拟一致（假服务用的就是本地模拟）
+        # the stitched result should match the local emulation tiled the same way (the fake service uses the local emulation)
         got = np.frombuffer(self.c.get("/api/grid/processed").data, dtype="<f4").reshape(64, 64, 64)
         grid = np.frombuffer(self.c.get("/api/grid/input").data, dtype="<f4").reshape(64, 64, 64)
         want = pipeline.normalize(
@@ -400,14 +404,14 @@ class ServerTest(unittest.TestCase):
         local = np.frombuffer(self.c.get("/api/grid/processed").data, dtype="<f4").reshape(64, 64, 64)
         np.testing.assert_allclose(local, want, atol=1e-6)
 
-        # 再来一次：四块都读缓存
+        # once more: all four tiles come from the cache
         again = self.post("/api/process", body).get_json()
         self.assertEqual((again["status"], again["meta"]["cached"]), ("done", True))
         self.assertEqual(self.fake.submits, before + 4)
 
-        self.assertIsNone(job["frontier"], "立方块不是一层一层往上算的")
+        self.assertIsNone(job["frontier"], "cubic tiles are not computed layer by layer")
 
-        # 换成按层分块：又是 4 个新任务，每个是 64×64×16。算到第几层会报出来，只升不降
+        # switch to layer tiling: 4 new jobs again, each 64×64×16. The layer reached is reported, and only rises
         running = self.post("/api/process", {**body, "tiling": "layers"}).get_json()
         seen = [running["frontier"]]
         for _ in range(400):
@@ -442,25 +446,25 @@ class ServerTest(unittest.TestCase):
         job = self.wait_for_job(self.post("/api/process", {"mode": "atlas", "run": "mirror"}).get_json()["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
         self.assertEqual((job["tiles_total"], job["tiles_done"], job["tiles_cached"]), (4, 4, 3))
-        self.assertEqual(self.fake.submits, before + 1, "四块镜像之后一样，只应该提交一次")
+        self.assertEqual(self.fake.submits, before + 1, "the four tiles are identical after mirroring, so only one should be submitted")
         got = np.frombuffer(self.c.get("/api/grid/processed").data, dtype="<f4").reshape(64, 64, 64)
         want = pipeline.normalize(emulator.quantum_blur_tiled(mirrored, (32, 32, 64), strength=0.5), mirrored.sum())
         np.testing.assert_allclose(got, want, atol=2e-3)
 
         solid = np.zeros((64, 64, 64), dtype=np.float32)
-        solid[:32, :32] = 1                               # 一整块实心，其余是空的
+        solid[:32, :32] = 1                               # one solid block, the rest empty
         with server.S.lock:
             server.S.grid, server.S.grid_id = solid, server.S.grid_id + 1
         before = self.fake.submits
         job = self.wait_for_job(self.post("/api/process", {"mode": "atlas", "run": "solid"}).get_json()["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
-        self.assertEqual(self.fake.submits, before, "均匀的实心块 Rx 不会改变它，不用提交")
+        self.assertEqual(self.fake.submits, before, "Rx does not change a uniform solid tile, so nothing is submitted")
         job = self.wait_for_job(self.post("/api/process", {"mode": "atlas", "run": "solid", "style": "xy"})
                                 .get_json()["job_id"])
-        self.assertEqual(self.fake.submits, before + 1, "带 Ry 的门会改变它，要提交")
+        self.assertEqual(self.fake.submits, before + 1, "a gate with Ry changes it, so it is submitted")
 
     def test_tiles_are_halved_when_atlas_rejects_their_size(self):
-        self.fake.max_values = 40_000          # 像真实服务一样：6.5 万个数的结果交不上去
+        self.fake.max_values = 40_000          # like the real service: a result of 65 thousand numbers cannot be delivered
         self.post("/api/key", {"key": TEST_KEY})
         self.ready(64)
         before = self.fake.submits
@@ -468,9 +472,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(job["status"], "done", job["error"])
         self.assertEqual(job["tile_shape"], [32, 32, 32])
         self.assertEqual(job["tiles_total"], 8)
-        self.assertIn("小一半", job["note"])
-        self.assertEqual(self.fake.submits, before + 1 + 8, "只应该浪费一个探路的任务")
-        self.assertEqual(server.atlas_bits(), 15, "上限应该被记住")
+        self.assertIn("half the size", job["note"])
+        self.assertEqual(self.fake.submits, before + 1 + 8, "only the one probing job should be wasted")
+        self.assertEqual(server.atlas_bits(), 15, "the limit should be remembered")
         with server.S.lock:
             self.assertEqual(server.grid_tiles()["cube"]["shape"], [32, 32, 32])
 
@@ -497,8 +501,8 @@ class ServerTest(unittest.TestCase):
         before = self.fake.submits
         job = self.wait_for_job(self.post("/api/process", body).get_json()["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
-        self.assertGreaterEqual(job["tiles_cached"], 2, "之前算完的分块应该直接读缓存")
-        self.assertEqual(self.fake.submits, before, "已经提交过的任务不应该再提交一遍")
+        self.assertGreaterEqual(job["tiles_cached"], 2, "tiles finished earlier should come straight from the cache")
+        self.assertEqual(self.fake.submits, before, "jobs already submitted should not be submitted again")
 
     def test_partial_result_can_be_previewed_while_tiles_are_running(self):
         self.fake.polls_needed = 12
@@ -512,7 +516,7 @@ class ServerTest(unittest.TestCase):
                 seen = self.unpack(r)
                 break
             time.sleep(0.01)
-        self.assertIsNotNone(seen, "运行中应该能取到部分结果")
+        self.assertIsNotNone(seen, "a partial result should be available while running")
         self.assertEqual(seen.shape, (64, 64, 64))
         self.assertEqual(self.wait_for_job(job_id)["status"], "done")
         self.assertEqual(self.c.get(f"/api/process/{job_id}/preview").status_code, 404)
@@ -544,11 +548,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(job["status"], "done")
 
     def test_atlas_result_for_an_old_grid_is_not_applied(self):
-        self.fake.polls_needed = 100           # 任务要比下面那次体素化晚结束
+        self.fake.polls_needed = 100           # the job must finish after the voxelising below
         self.post("/api/key", {"key": TEST_KEY})
         self.ready(16)
         job = self.post("/api/process", {"mode": "atlas", "run": "stale"}).get_json()
-        self.post("/api/voxelize", {"n": 32})          # 等结果的时候换了网格
+        self.post("/api/voxelize", {"n": 32})          # the grid changed while waiting for the result
         job = self.wait_for_job(job["job_id"])
         self.assertEqual(job["status"], "done")
         self.assertTrue(job["stale"])
@@ -566,7 +570,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(job["status"], "failed")
         self.assertIn("too_many_qubits", job["error"])
 
-    # ── 账户里的任务列表 ──
+    # ── The account's jobs ──
 
     def test_job_list_needs_a_key(self):
         self.assertIn("API key", self.c.get("/api/atlas/jobs").get_json()["error"])
@@ -586,7 +590,7 @@ class ServerTest(unittest.TestCase):
         page = r.get_json()
         self.assertIsNone(page["next_cursor"])
         jobs = page["jobs"]
-        self.assertEqual([j["job_id"] for j in jobs[4:]], [elsewhere, colleague], "新的在前")
+        self.assertEqual([j["job_id"] for j in jobs[4:]], [elsewhere, colleague], "newest first")
         mine = jobs[:4]
         self.assertEqual({j["status"] for j in mine}, {"completed"})
         self.assertEqual({j["engine"] for j in mine}, {"blur-core-v1"})
@@ -598,7 +602,7 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(mine[0]["created_at"].endswith("Z"))
 
         other = {j["job_id"]: j for j in jobs[4:]}
-        self.assertIsNone(other[elsewhere]["local"], "别处提交的任务没有本地记录")
+        self.assertIsNone(other[elsewhere]["local"], "a job submitted elsewhere has no local record")
         self.assertEqual((other[elsewhere]["engine"], other[elsewhere]["mine"]), ("qrc-image-v1", True))
         self.assertEqual((other[colleague]["status"], other[colleague]["mine"]), ("failed", False))
 
@@ -615,7 +619,7 @@ class ServerTest(unittest.TestCase):
 
     def test_job_list_uses_the_status_this_app_polled_when_the_list_lags(self):
         self.fake.jobs.clear()
-        self.fake.stale_list = True            # 列表里一直是 queued
+        self.fake.stale_list = True            # the list keeps saying queued
         self.fake.polls_needed = 40
         self.post("/api/key", {"key": TEST_KEY})
         self.ready(16)
@@ -628,7 +632,7 @@ class ServerTest(unittest.TestCase):
             if ("running", "Simulating the circuit") in seen:
                 break
             time.sleep(0.01)
-        self.assertIn(("running", "Simulating the circuit"), seen, "运行中应该显示轮询到的状态和进度")
+        self.assertIn(("running", "Simulating the circuit"), seen, "while running, the polled state and progress should show")
         self.assertEqual(self.wait_for_job(job_id)["status"], "done")
         self.assertEqual(self.c.get("/api/atlas/jobs").get_json()["jobs"][0]["status"], "completed")
 
@@ -652,7 +656,7 @@ class ServerTest(unittest.TestCase):
         body = {"mode": "atlas", "strength": 0.4, "run": "first"}
         job = self.post("/api/process", body).get_json()
         self.assertEqual((job["run"], job["params"]["strength"], job["tiling"]), ("first", 0.4, "cube"))
-        # 刷新页面后靠这个接回去
+        # this is how the page reconnects after a reload
         self.assertEqual(self.c.get("/api/state").get_json()["job"]["job_id"], job["job_id"])
         before = self.fake.submits
         refused = self.post("/api/process", {**body, "run": "second"}, expect=409).get_json()
@@ -663,7 +667,72 @@ class ServerTest(unittest.TestCase):
         second = self.post("/api/process", {**body, "run": "second"}).get_json()
         self.assertEqual(self.wait_for_job(second["job_id"])["status"], "done")
 
-    # ── 演化 ──
+    # ── Asset packs and material ──
+
+    def test_asset_pack_brings_its_maps_and_colour_follows_the_transform(self):
+        """The model and maps in a zip are taken apart and recognised; the base colour is baked into the cells and is still that colour after processing."""
+        import zipfile
+        import trimesh
+        from PIL import Image
+        box = trimesh.creation.box((20, 20, 20))
+        lines = [f"v {x} {y} {z}" for x, y, z in box.vertices] + ["vt 0.5 0.5"]
+        lines += ["f " + " ".join(f"{i + 1}/1" for i in face) for face in box.faces]
+        png = io.BytesIO()
+        Image.new("RGB", (4, 4), (200, 40, 40)).save(png, "PNG")
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w") as z:
+            z.writestr("pack/Crate_LOD0.obj", "\n".join(lines))
+            z.writestr("pack/Crate_2K_BaseColor.png", png.getvalue())
+            z.writestr("pack/Crate_2K_Normal.png", png.getvalue())
+        pack.seek(0)
+        r = self.c.post("/api/model/upload", data={"file": (pack, "Crate pack.zip")}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200, r.get_data()[:200])
+        info = r.get_json()
+        self.assertEqual(info["faces"], 12)
+        self.assertTrue(info["material"]["ready"])
+        self.assertEqual({m["kind"]: m["used"] for m in info["material"]["maps"]}, {"base": True, "normal": False})
+        # colour is there to see before voxelising
+        early = self.c.get("/api/material/input?n=32")
+        self.assertEqual((early.status_code, len(early.data)), (200, 32 ** 3 * 3))
+        self.post("/api/voxelize", {"n": 32})
+        self.assertEqual(self.c.get("/api/material/processed").status_code, 404)
+        self.post("/api/process", {"mode": "emulator", "strength": 0.4})
+        after = np.frombuffer(self.c.get("/api/material/processed").data, np.uint8).reshape(32, 32, 32, 3)
+        self.assertTrue(np.all(np.abs(after.reshape(-1, 3).astype(int) - (200, 40, 40)) <= 3), "a one-colour model is still that colour after the blur")
+        # a plain model has no material
+        self.post("/api/model/test-cup")
+        self.assertIsNone(self.c.get("/api/state").get_json()["model"]["material"])
+
+    # ── Evolve ──
+
+    def test_subdivide_mode_refines_the_model_generation_by_generation(self):
+        self.ready(32)
+        body = {"mode": "subdivide", "sub_k": 4, "generations": 3, "cells": 5, "run": "ornament"}
+        answer = self.post("/api/process", body).get_json()
+        self.assertEqual(answer["status"], "done")
+        meta = answer["meta"]
+        self.assertEqual((meta["mode"], meta["params"]["k"], meta["params"]["generations"]), ("subdivide", 4, 3))
+        told = meta["subdiv"]
+        self.assertEqual(told["generations"], 3)
+        self.assertEqual(told["faces"], told["cage_faces"] * 4 ** 3)
+        self.assertGreater(told["end"], 0)
+        saga = self.c.get("/api/nations/history").get_json()
+        self.assertEqual(len(saga["turns"]), 4)
+        for record in saga["turns"][1:]:
+            self.assertEqual(len(record["asked"]), saga["k"])
+            self.assertTrue(set(record["asked"]) <= {"face", "edge", "vertex"})
+            self.assertEqual(len(record["weights"]), saga["k"])
+        last = np.frombuffer(self.c.get("/api/nations/frame/3").data, dtype=np.uint8)
+        self.assertEqual(int((last > 0).sum()), told["end"])
+        self.assertEqual(self.c.get("/api/nations/frame/4").status_code, 404)
+        # the same experiment name gives the same result (read from the cache); another name is another measurement
+        again = self.post("/api/process", body).get_json()["meta"]
+        self.assertTrue(again["cached"])
+        self.assertEqual(again["subdiv"], told)
+        other = self.post("/api/process", {**body, "run": "another"}).get_json()["meta"]["subdiv"]
+        self.assertNotEqual(other["end"], told["end"])
+        # the Mesh step afterwards works as usual
+        self.post("/api/mesh", {"level": 0.5})
 
     def test_nations_mode_evolves_the_model_and_keeps_every_turn(self):
         self.ready(32)
@@ -677,10 +746,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(told["end"], told["start"] + told["grown"] - told["carved"])
 
         final = np.frombuffer(self.c.get("/api/grid/processed").data, dtype="<f4").reshape(32, 32, 32)
-        self.assertEqual(set(np.unique(final).tolist()) - {0.0, 1.0}, set(), "结果只有「有」和「没有」")
+        self.assertEqual(set(np.unique(final).tolist()) - {0.0, 1.0}, set(), "the result is only there or not there")
         self.assertEqual(int(final.sum()), told["end"])
 
-        # 整段历史：第 0 条是建国，之后每回合一条
+        # the whole history: entry 0 is the founding, then one per turn
         saga = self.c.get("/api/nations/history").get_json()
         self.assertEqual((saga["k"], saga["total"], len(saga["turns"])), (5, told["total"], 9))
         self.assertEqual([t["turn"] for t in saga["turns"]], list(range(9)))
@@ -695,7 +764,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(count, told[{"annex": "annexed", "death": "died", "exile": "exiled",
                                            "war": "wars"}.get(kind, kind)], kind)
 
-        # 每一回合的领土图都取得到，最后一张就是结果
+        # the territory map of every turn can be fetched, and the last one is the result
         first = self.c.get("/api/nations/frame/0")
         info = json.loads(first.headers["X-Meta"])
         self.assertEqual((info["turn"], info["turns"], info["k"]), (0, 8, 5))
@@ -707,10 +776,10 @@ class ServerTest(unittest.TestCase):
         box = tuple(slice(a, b) for a, b in info["box"])
         ending = np.frombuffer(self.c.get("/api/nations/frame/8").data, dtype=np.uint8).reshape(shape)
         np.testing.assert_array_equal(ending > 0, final[box] > 0)
-        self.assertEqual(int(final.sum()), int((final[box] > 0).sum()), "盒子外面没有东西")
+        self.assertEqual(int(final.sum()), int((final[box] > 0).sum()), "nothing outside the box")
         self.assertEqual(self.c.get("/api/nations/frame/9").status_code, 404)
 
-        # 结果照常能取面、导出；同样的实验名得到同样的历史，换一个名字是另一段
+        # the result can be surfaced and exported as usual; the same experiment name gives the same history, another name another
         report = json.loads(self.post("/api/mesh", {"level": 0.5}).headers["X-Meta"])
         self.assertGreater(report["faces"], 0)
         self.assertEqual(self.post("/api/export", {"level": 0.5}).get_json()["file"], "history_nations_n32_L050.stl")
@@ -719,7 +788,7 @@ class ServerTest(unittest.TestCase):
         other = self.post("/api/process", {**body, "run": "another"}).get_json()["meta"]["nations"]
         self.assertNotEqual(other, told)
 
-        # 换成别的处理方式，这段历史就不在了
+        # with another kind of processing this history is gone
         self.post("/api/process", {"mode": "gaussian"})
         self.assertEqual(self.c.get("/api/nations/frame/0").status_code, 404)
         self.assertEqual(self.c.get("/api/nations/history").status_code, 404)
@@ -729,15 +798,21 @@ class ServerTest(unittest.TestCase):
         body = {"mode": "nations", "k": 4, "turns": 3, "spread": 0, "run": "g"}
         plain = self.post("/api/process", body).get_json()
         cut = self.post("/api/process", {**body, "grooves": True}).get_json()
-        self.assertLess(cut["meta"]["nations"]["end"], plain["meta"]["nations"]["end"], "刻了沟，体素应该更少")
+        self.assertLess(cut["meta"]["nations"]["end"], plain["meta"]["nations"]["end"], "with grooves carved there should be fewer voxels")
         self.assertEqual(self.post("/api/process", {**body, "turns": 9999}).get_json()["meta"]["params"]["turns"], 300)
         self.assertEqual(self.post("/api/process", {**body, "k": 99}).get_json()["meta"]["params"]["k"], 16)
         with server.S.lock:
-            server.S.grid = np.zeros((256, 256, 256), dtype=np.float32)
+            server.S.grid = np.ones((256, 256, 256), dtype=np.float32)       # the model fills a fine grid: too many cells to evolve
             server.S.grid_id += 1
-        self.assertIn("128", self.post("/api/process", {"mode": "nations"}, expect=400).get_json()["error"])
+        self.assertIn("too heavy", self.post("/api/process", {"mode": "nations"}, expect=400).get_json()["error"])
+        with server.S.lock:
+            small = np.zeros((256, 256, 256), dtype=np.float32)              # a small model in the same fine grid evolves
+            small[100:140, 100:140, 2:40] = 1
+            server.S.grid = small
+            server.S.grid_id += 1
+        self.assertEqual(self.post("/api/process", {"mode": "nations", "k": 4, "turns": 1, "run": "fine"}).get_json()["meta"]["mode"], "nations")
 
-    # ── 演化的随机数从 Atlas 取 ──
+    # ── Evolve's random numbers from Atlas ──
 
     QRNG = {"mode": "nations", "k": 5, "turns": 8, "spread": 6, "run": "dice", "source": "qrng"}
 
@@ -750,25 +825,25 @@ class ServerTest(unittest.TestCase):
         before = self.fake.submits
         job = self.post("/api/process", self.QRNG).get_json()
         self.assertEqual((job["status"], job["kind"]), ("running", "qrng"))
-        self.assertEqual((job["tile_shape"], job["tiles_total"]), ([], 1), "界面会拿分块的形状去算，不能是空值")
-        self.assertEqual(self.c.get("/api/state").get_json()["job"]["kind"], "qrng")      # 刷新页面后靠这个接回去
+        self.assertEqual((job["tile_shape"], job["tiles_total"]), ([], 1), "the interface computes with the tile shape, so it cannot be null")
+        self.assertEqual(self.c.get("/api/state").get_json()["job"]["kind"], "qrng")      # this is how the page reconnects after a reload
         job = self.wait_for_job(job["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
         meta = job["meta"]
         self.assertEqual((meta["mode"], meta["params"]["source"], meta["params"]["device"]), ("nations", "qrng", "emu"))
         self.assertEqual(job["pool"], meta["job_id"])
 
-        # 提交的是量子随机数引擎，要的字节数按回合数估
+        # what is submitted is the quantum random number engine, with the byte count estimated from the number of turns
         sent = self.fake.jobs[meta["job_id"]]
         self.assertEqual((sent["engine_id"], sent["qrng"]["mode"]), ("comet-qrng-v1", "emu"))
         self.assertEqual(sent["params"]["output_bytes"], qrng.need(8))
         self.assertLessEqual(sent["params"]["num_qubits"] + (8 if sent["params"]["bell_witness"] else 0), 20)
 
-        # 结果里照实写着这批随机数的来历：模拟器出的，只作对照
+        # the result states plainly where these random numbers came from: the emulator, for comparison only
         told = meta["qrng"]
         self.assertEqual((told["bytes"], told["accounted"], told["grade"], told["device"], told["backend"]),
                          (qrng.need(8), False, "simulator-baseline", "emu", "aer"))
-        self.assertIsNone(told["bell"], "模拟器上不做 Bell 检验")
+        self.assertIsNone(told["bell"], "no Bell test on the emulator")
         self.assertGreater(told["used"], 8 * 16)
         self.assertEqual((told["stretched"], told["dry_turn"], told["reused"]), (0, None, False))
         first = self.history()
@@ -776,7 +851,7 @@ class ServerTest(unittest.TestCase):
         final = self.c.get("/api/grid/processed").data
         self.assertEqual(int(np.frombuffer(final, dtype="<f4").sum()), meta["nations"]["end"])
 
-        # 取回之后再算：用同一池字节，得到同一段历史，不再提交；调了参数也一样不提交
+        # computing again after fetching: the same pool of bytes gives the same history with nothing submitted; changed settings submit nothing either
         again = self.post("/api/process", {**self.QRNG, "qrng_job": job["pool"]}).get_json()
         self.assertEqual((again["status"], again["meta"]["job_id"]), ("done", meta["job_id"]))
         self.assertTrue(again["meta"]["qrng"]["reused"])
@@ -784,21 +859,21 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/grid/processed").data, final)
         longer = self.post("/api/process", {**self.QRNG, "turns": 12, "qrng_job": job["pool"]}).get_json()
         self.assertEqual(longer["meta"]["nations"]["turns"], 12)
-        self.assertEqual(self.history()[:9], first, "多跑几回合，前面的历史不变")
+        self.assertEqual(self.history()[:9], first, "running more turns leaves the earlier history unchanged")
         self.assertEqual(self.fake.submits, before + 1)
 
-        # 导出时把来历一起记下
+        # the origin is recorded on export
         out = self.post("/api/export", {"level": 0.5}).get_json()
         sidecar = json.loads((server.OUTPUT / out["file"]).with_suffix(".json").read_text(encoding="utf-8"))
         self.assertEqual(sidecar["process"]["qrng"]["grade"], "simulator-baseline")
         self.assertEqual(sidecar["process"]["job_id"], meta["job_id"])
 
-        # 任务列表里认得出这是本应用提交的
+        # the job list recognises it as submitted by this app
         rows = self.c.get("/api/atlas/jobs").get_json()["jobs"]
         mine = next(r for r in rows if r["job_id"] == meta["job_id"])
         self.assertEqual((mine["engine"], mine["local"]["run"]), ("comet-qrng-v1", "dice"))
 
-        # 再开始一次：另一池字节，另一段历史
+        # start once more: another pool of bytes, another history
         second = self.wait_for_job(self.post("/api/process", self.QRNG).get_json()["job_id"])
         self.assertEqual(second["status"], "done", second["error"])
         self.assertEqual(self.fake.submits, before + 2)
@@ -815,14 +890,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((told["bytes"], told["used"]), (60, 60))
         self.assertGreater(told["stretched"], 0)
         self.assertIn(told["dry_turn"], (1, 2, 3))
-        self.assertEqual(job["meta"]["nations"]["turns"], 8, "字节不够也照样演完")
+        self.assertEqual(job["meta"]["nations"]["turns"], 8, "it plays to the end even when the bytes run short")
 
     def test_the_real_chip_and_what_happens_when_the_account_may_not_use_it(self):
         self.post("/api/key", {"key": TEST_KEY})
         self.ready(16)
         before = self.fake.submits
         body = {**self.QRNG, "device": "qpu"}
-        self.fake.gate_qpu = True                    # 被拒绝：说清楚原因，不产生任务，不花额度
+        self.fake.gate_qpu = True                    # refused: the reason is stated, no job is created, no credits are spent
         job = self.wait_for_job(self.post("/api/process", body).get_json()["job_id"])
         self.assertEqual(job["status"], "failed")
         self.assertIn("run_quantum", job["error"])
@@ -834,14 +909,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(job["status"], "done", job["error"])
         sent = self.fake.jobs[job["meta"]["job_id"]]
         self.assertEqual(sent["qrng"]["mode"], "qpu")
-        self.assertNotIn("mode", sent["params"], "真芯片的开关在顶层，不能同时写进 params")
+        self.assertNotIn("mode", sent["params"], "the switch for a real chip is at the top level and must not also be in params")
         told = job["meta"]["qrng"]
         self.assertEqual((told["accounted"], told["grade"], told["device"], told["backend"]),
                          (True, "hardware-accounted", "qpu", "ibm_fake"))
         self.assertEqual((told["h_bit"], told["healthy"], told["qpu_seconds"]), (0.66, True, 5.0))
         self.assertEqual((told["bell"]["s"], told["bell"]["violates"]), (2.61, True))
 
-        # 早先存下的摘要是照引擎说明读的，全是空的：重算时从留档的说明里现读
+        # summaries saved earlier were read after the engine's description and are all empty: on recomputing they are read from the saved details
         stem = server._qrng_stem(job["pool"])
         record = server._read_record(stem)
         record["summary"] = {"bytes": told["bytes"], "certified": None, "grade": None}
@@ -860,7 +935,7 @@ class ServerTest(unittest.TestCase):
         finally:
             server.ATLAS_TIMEOUT = patience
         self.assertEqual(job["status"], "failed")
-        self.assertIn("接着等", job["error"])
+        self.assertIn("keep waiting", job["error"])
         self.assertEqual(self.fake.submits, before + 1)
         waiting = next(j for j, v in self.fake.jobs.items() if v["engine_id"] == "comet-qrng-v1"
                        and v["status"] != "completed")
@@ -868,11 +943,11 @@ class ServerTest(unittest.TestCase):
         self.fake.polls_needed = 1
         job = self.wait_for_job(self.post("/api/process", self.QRNG).get_json()["job_id"])
         self.assertEqual(job["status"], "done", job["error"])
-        self.assertIn("没有重新提交", job["note"])
+        self.assertIn("nothing new was submitted", job["note"])
         self.assertEqual(job["meta"]["job_id"], waiting)
         self.assertEqual(self.fake.submits, before + 1)
 
-        # 在 Atlas 上失败的任务不会被接着等：再开始一次是新的提交
+        # a job that failed on Atlas is not waited for again: starting once more is a new submission
         self.fake.fail_jobs = True
         job = self.wait_for_job(self.post("/api/process", self.QRNG).get_json()["job_id"])
         self.assertEqual(job["status"], "failed")
@@ -887,15 +962,15 @@ class ServerTest(unittest.TestCase):
         before = self.fake.submits
         self.assertIn("API key", self.post("/api/process", self.QRNG, expect=400).get_json()["error"])
         self.post("/api/key", {"key": TEST_KEY})
-        # 说的是「用这一池重算」，这一池不在：报错，而不是悄悄去取一池新的
+        # it said to recompute from this pool, and the pool is gone: report an error rather than quietly fetch a new one
         missing = self.post("/api/process", {**self.QRNG, "qrng_job": "0" * 8 + "-0000-0000-0000-" + "0" * 12},
                             expect=404).get_json()
-        self.assertIn("开始运行", missing["error"])
+        self.assertIn("Run on Atlas", missing["error"])
         self.assertEqual(self.post("/api/process", {**self.QRNG, "cached_only": True}).get_json()["status"], "missing")
         with server.S.lock:
             server.S.grid = np.zeros((16, 16, 16), dtype=np.float32)
             server.S.grid_id += 1
-        self.assertIn("没有实体", self.post("/api/process", self.QRNG, expect=400).get_json()["error"])
+        self.assertIn("no solid", self.post("/api/process", self.QRNG, expect=400).get_json()["error"])
         self.assertEqual(self.fake.submits, before)
 
     def test_bytes_that_arrive_after_the_grid_changed_are_kept_for_the_new_grid(self):
@@ -913,7 +988,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((done["status"], done["meta"]["job_id"]), ("done", job["pool"]))
         self.assertEqual(self.fake.submits, before + 1)
 
-    # ── 算得久的时候 ──
+    # ── When it takes long ──
 
     def test_a_long_computation_does_not_freeze_the_page_and_stops_when_superseded(self):
         self.ready(16)
@@ -923,7 +998,7 @@ class ServerTest(unittest.TestCase):
 
         def slow(*args, **kwargs):
             calls.append(1)
-            if len(calls) in (1, 3):                    # 这两次要算很久，每一小步问一次还要不要算
+            if len(calls) in (1, 3):                    # these two take long, and ask at every small step whether to go on
                 started.set()
                 while not release.is_set():
                     server.levelset.checkpoint()
@@ -940,13 +1015,13 @@ class ServerTest(unittest.TestCase):
             worker = threading.Thread(target=mesh, args=("page-a", 0.5, first))
             worker.start()
             self.assertTrue(started.wait(5))
-            t0 = time.time()                            # 正在算的时候，刷新页面要用到的接口照样马上回来
+            t0 = time.time()                            # while it is computing, the endpoints a page reload needs still answer at once
             self.assertEqual(self.c.get("/api/state").status_code, 200)
             self.assertEqual(self.c.get("/api/grid/processed").status_code, 200)
             self.assertEqual(self.c.get("/api/models").status_code, 200)
             self.assertLess(time.time() - t0, 1.0)
 
-            # 同一个页面又发来一次（滑块又动了）：旧的那次停下，新的算完
+            # the same page sends another one (the slider moved again): the old one stops, the new one finishes
             second = []
             mesh("page-a", 0.4, second)
             worker.join(5)
@@ -955,7 +1030,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(first[0].status_code, 409)
             self.assertTrue(first[0].get_json()["superseded"])
 
-            # 别的页面的请求不会把它顶掉，只是排在后面
+            # a request from another page does not push it out, it only queues behind
             started.clear()
             third, fourth = [], []
             worker = threading.Thread(target=mesh, args=("page-a", 0.5, third))
@@ -964,7 +1039,7 @@ class ServerTest(unittest.TestCase):
             other = threading.Thread(target=mesh, args=("page-b", 0.5, fourth))
             other.start()
             time.sleep(0.15)
-            self.assertEqual(fourth, [], "另一个页面的请求应该在排队")
+            self.assertEqual(fourth, [], "the other page's request should be queued")
             release.set()
             worker.join(5)
             other.join(5)
@@ -997,31 +1072,31 @@ class ServerTest(unittest.TestCase):
             r = self.c.post("/api/model/test-cup", headers={"X-Client": "page-a"})
             self.assertEqual(r.status_code, 200)
             worker.join(5)
-            self.assertLess(time.time() - t0, 2.0, "换模型不用等旧的算完")
+            self.assertLess(time.time() - t0, 2.0, "changing the model does not wait for the old computation")
             self.assertEqual(out[0].status_code, 409)
         finally:
             server.pipeline.grid_to_mesh = original
 
-    # ── 服务重启之后 ──
+    # ── After a service restart ──
 
     def test_a_new_model_from_another_page_invalidates_work_on_the_old_grid(self):
-        """两个页面共用一个服务：一个页面换了模型，另一个页面正用旧网格算的结果不能再套用。
-        以前换模型不算「网格变了」，那边算完时会撞上已经清空的网格，程序出错。"""
+        """Two pages share one service: one page changes the model, and the result the other page is computing from the old grid must not be applied.
+        Changing the model used not to count as a changed grid, so that computation ran into the cleared grid when it finished and the program failed."""
         self.ready(16)
         with server.S.lock:
             grid, grid_id = server.S.grid, server.S.grid_id
-        self.post("/api/model/test-cup")                 # 另一个页面换了模型
+        self.post("/api/model/test-cup")                 # the other page changed the model
         with server.S.lock:
             self.assertIsNone(server.S.grid)
             self.assertNotEqual(server.S.grid_id, grid_id)
         with server.app.test_request_context("/api/process", method="POST"):
-            with self.assertRaises(server.Superseded):   # 用旧网格算完的那一次，到这里被拦下
+            with self.assertRaises(server.Superseded):   # the computation from the old grid is stopped here
                 server.evolve(grid, grid_id, "late", {"k": 3, "turns": 1, "reach": 2.0, "grooves": False},
                               {"mode": "nations", "run": "late", "params": {}})
         self.assertIsNone(self.c.get("/api/state").get_json()["processed"])
 
     def test_the_built_interface_and_its_fonts_are_served_when_they_exist(self):
-        """新界面构建在 static/studio/ 里：有它，首页就是它，原来的界面在 /classic；没有，首页还是原来的。"""
+        """The new interface is built into static/studio/: with it, the home page is the new one and the original is at /classic; without it, the home page is still the original."""
         real = server.STATIC
         with tempfile.TemporaryDirectory() as tmp:
             static = Path(tmp)
@@ -1040,8 +1115,8 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual(r.data, b"classic")
                 with self.c.get("/fonts/Mono-Regular.woff2") as r:
                     self.assertEqual((r.status_code, r.data), (200, b"wOF2"))
-                self.assertEqual(self.c.get("/fonts/../index.html").status_code, 404, "只给字体目录里的文件")
-                # 构建里没有的字体，原界面的 fonts/ 里有也行（两个界面共用 TWK Everett）
+                self.assertEqual(self.c.get("/fonts/../index.html").status_code, 404, "only files in the fonts folder are served")
+                # a font the build lacks may come from the original interface's fonts/ (both interfaces share TWK Everett)
                 (static / "fonts").mkdir()
                 (static / "fonts" / "Sans-Regular.otf").write_bytes(b"OTTO")
                 with self.c.get("/fonts/Sans-Regular.otf") as r:
@@ -1062,7 +1137,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/model/orient", {"up": "+z"}).get_json()["file"], "my_cup.stl")
 
     def test_a_reopened_model_gives_exactly_the_same_grid(self):
-        """Atlas 的缓存按网格内容找，所以服务重启后重新打开的模型必须体素化出一模一样的网格。"""
+        """The Atlas cache is looked up by grid content, so a model reopened after a restart must voxelise to exactly the same grid."""
         self.post("/api/model/test-cup")
         data = {"file": (io.BytesIO((server.INPUT / "test_cup.stl").read_bytes()), "scan.stl")}
         model = self.c.post("/api/model/upload", data=data, content_type="multipart/form-data").get_json()
@@ -1083,11 +1158,11 @@ class ServerTest(unittest.TestCase):
         before = self.c.get("/api/grid/processed").data
         submits = self.fake.submits
 
-        server.S = server.State()                       # 重启：内存里什么都没有了
-        self.assertIn("量子处理", self.post("/api/mesh", {"level": 0.5}, expect=400).get_json()["error"])
-        self.assertIn("体素化", self.post("/api/process", {"mode": "emulator"}, expect=400).get_json()["error"])
+        server.S = server.State()                       # restart: nothing is left in memory
+        self.assertIn("quantum step", self.post("/api/mesh", {"level": 0.5}, expect=400).get_json()["error"])
+        self.assertIn("Voxelise", self.post("/api/process", {"mode": "emulator"}, expect=400).get_json()["error"])
 
-        # 页面做的事：把模型送回来（内置的杯子是重新造一个），用原来的参数体素化，再去读缓存
+        # what the page does: send the model back (the built-in cup is made anew), voxelise with the original settings, then read the cache
         self.assertTrue(model["builtin"])
         self.post("/api/model/test-cup")
         self.post("/api/voxelize", {"n": 64, "values": "coverage"})
@@ -1096,8 +1171,8 @@ class ServerTest(unittest.TestCase):
         self.assertIsNone(self.c.get("/api/state").get_json()["job"])
         back = self.post("/api/process", {**body, "cached_only": True}).get_json()
         self.assertEqual((back["status"], back["meta"]["cached"]), ("done", True))
-        self.assertEqual(self.c.get("/api/grid/processed").data, before, "读回来的应该和重启前一模一样")
-        self.assertEqual(self.fake.submits, submits, "恢复不应该向 Atlas 提交任何任务")
+        self.assertEqual(self.c.get("/api/grid/processed").data, before, "what is read back should be identical to before the restart")
+        self.assertEqual(self.fake.submits, submits, "restoring should submit nothing to Atlas")
 
 
 if __name__ == "__main__":

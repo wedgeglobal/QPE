@@ -1,6 +1,7 @@
 // OUTPUT: what each step produced. Read-only readouts and charts, plus the export.
+import { hasHistory } from '../api'
 import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useStore } from '../store'
+import { useStore, mm } from '../store'
 import { api, type QrngSummary } from '../api'
 import { Segmented } from '../qs/Segmented'
 import { Slider } from '../qs/Slider'
@@ -79,7 +80,7 @@ const GROUPS: { id: GroupId; icon: string; t: string }[] = [
   { id: 'quantum', icon: 'quantum', t: 'Quantum' },
   { id: 'mesh', icon: 'print', t: 'Mesh' },
   { id: 'compose', icon: 'layers', t: 'Compose' },
-  { id: 'output', icon: 'export', t: 'Animate & output' },
+  { id: 'output', icon: 'export', t: 'Animate and Output' },
 ]
 type GroupId = 'model' | 'voxels' | 'quantum' | 'mesh' | 'compose' | 'output'
 const KEY = 'qs-props'
@@ -136,19 +137,15 @@ export function ModelOut() {
   if (!model) return <Blk id="out-model" label="Model"><Empty>No model yet.</Empty></Blk>
   const max = Math.max(...model.extents)
   return (
-    <Blk id="out-model" label="Model" note={model.builtin ? 'built-in' : model.file} tools={<Shows on={dims} what="size marks" set={(v) => setHud({ dims: v })} />}>
-      <Figures items={[
-        { wide: true, k: 'Size', v: model.extents.map((v) => v.toFixed(0)).join(' × '), unit: 'mm' },
-        { k: 'Faces', v: fmt.int(model.faces), note: `${fmt.int(model.vertices)} vertices · ${model.watertight ? 'watertight' : 'open'}` },
-      ]} />
-      <div className="qs-mono" style={{ display: 'grid', gridTemplateColumns: '14px 1fr 44px', rowGap: 8, alignItems: 'center' }}>
+    <Blk id="out-model" label="Extents" note="mm" tools={<Shows on={dims} what="size marks" set={(v) => setHud({ dims: v })} />}>
+      <div className="qs-mono" style={{ display: 'grid', gridTemplateColumns: '14px 1fr 56px', rowGap: 8, alignItems: 'center' }}>
         {model.extents.map((v, i) => (
           <span key={i} style={{ display: 'contents' }}>
             <span style={{ color: 'var(--qs-ink2)' }}>{'XYZ'[i]}</span>
             <span style={{ height: 6, background: 'var(--qs-line)', position: 'relative' }}>
               <span style={{ position: 'absolute', inset: 0, width: `${(v / max) * 100}%`, background: 'var(--qs-ink)' }} />
             </span>
-            <span style={{ textAlign: 'right' }}>{v.toFixed(0)}</span>
+            <span style={{ textAlign: 'right' }}>{mm(v)}</span>
           </span>
         ))}
       </div>
@@ -163,14 +160,9 @@ export function GridOut() {
   const setSlice = useStore((s) => s.setSlice)
   const counts = useMemo(() => (g ? solidPerLayer(g, 'z') : []), [g])
   if (!grid) return <Blk id="out-grid" label="Grid"><Empty>Voxelise to see the grid.</Empty></Blk>
-  const cube = grid.tiles.cube
   const peak = Math.max(1, ...counts)
   return (
     <Blk id="out-grid" label="Grid" note={`${grid.n}³`}>
-      <Figures items={[
-        { k: 'Solid cells', v: fmt.int(grid.solid), note: `${((grid.solid / grid.total) * 100).toFixed(1)}% of ${grid.n}³` },
-        { k: 'Voxel', v: grid.voxel_size, unit: 'mm', note: cube.jobs > 1 ? `${cube.jobs} Atlas jobs` : 'one Atlas job' },
-      ]} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div className="qs-field-head"><span>Solid cells per layer</span><output>max {fmt.int(peak)}</output></div>
         <svg width="100%" height="40" viewBox={`0 0 ${counts.length} 40`} preserveAspectRatio="none">
@@ -205,7 +197,7 @@ export function SliceOut() {
   // only a new grid size re-centres the slice; the index itself is read, not watched
   const fitSlice = useEffectEvent(() => { if (slice.index > n - 1) st.setSlice({ index: Math.floor(n / 2) }) })
   useEffect(() => { fitSlice() }, [n])
-  const nationsOn = st.proc?.mode === 'nations'
+  const nationsOn = hasHistory(st.proc?.mode)
   const scanning = view === 'scan'
   const canScan = !!procData && !!gridData
   const live = st.job?.status === 'running'
@@ -229,7 +221,7 @@ export function SliceOut() {
       <div ref={box} style={{ width: '100%' }}>
         {g ? <SectionMap size={w} grid={g} input={sec.input} axis={slice.axis} index={slice.index} level={sec.level} scheme={sec.scheme} owner={sec.owner} kind={sec.kind}
           onIndex={(i) => { st.setSlice({ index: i }); if (!shown) show(true) }} />
-          : <Empty>Voxelise to slice the grid.</Empty>}
+          : <Empty>Voxelise to see slices.</Empty>}
       </div>
       <div className="out-pair">
         <Segmented<Axis> size="s" options={(['x', 'y', 'z'] as Axis[]).map((a) => ({ value: a, label: a.toUpperCase(), disabled: scanning && a !== 'z' }))} value={slice.axis} onChange={(a) => st.setSlice({ axis: a })} />
@@ -246,9 +238,9 @@ export function SliceOut() {
       <Panel id="out-slice-sweep" title="Sweep" sub aside={sweeping ? `${r.planeSec} s a pass` : 'paused'}>
         <div className="row" style={{ gap: 4 }}>
           <IconButton name={sweeping ? 'pause' : 'play'} disabled={!g}
-            title={sweeping ? 'Pause the sweep' : 'Sweep the plane, looping'} desc="The same sweep as Animate and output · Motion · Cutting plane." on={sweeping} onClick={sweep} />
+            title={sweeping ? 'Pause Sweep' : 'Play Sweep'} desc="The same sweep as Animate and output · Motion · Cutting plane." on={sweeping} onClick={sweep} />
           <IconButton name="scan" title={scanning ? 'Leave the scan view' : 'Scan view: result below the plane, original above'} on={scanning} disabled={!canScan}
-            onClick={() => (scanning ? st.setFocus(st.proc?.mode === 'nations' ? 'evolve' : 'quantum', 'Left the scan') : st.setFocus('scan', 'Scan view'))} />
+            onClick={() => (scanning ? st.setFocus(hasHistory(st.proc?.mode) ? 'evolve' : 'quantum', 'Left the scan') : st.setFocus('scan', 'Scan view'))} />
         </div>
         <Segmented<typeof r.planeMode> size="s" value={r.planeMode} onChange={(v) => p.setStageReel({ planeMode: v })} aria-label="Sweep direction"
           options={[{ value: 'bounce', label: 'Up and down' }, { value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }]} />
@@ -279,9 +271,20 @@ export function QuantumOut() {
   const legend = useStore((s) => s.hud.legend)
   const setHud = useStore((s) => s.setHud)
   const bins = useMemo(() => (procData ? histogram(procData, 48) : new Array(48).fill(0)), [procData])
-  if (!proc) return <Blk id="out-quantum" label="Quantum result"><Empty>Run the quantum step to see the result.</Empty></Blk>
+  if (!proc) return <Blk id="out-quantum" label="Blur result"><Empty>Run Transform to see the result.</Empty></Blk>
   const src = proc.mode === 'atlas' ? (proc.cached ? 'Atlas · cache' : 'Atlas') : proc.mode === 'emulator' ? 'emulation' : 'gaussian'
   const nat = proc.mode === 'nations' ? proc.nations : undefined
+  const sub = proc.mode === 'subdivide' ? proc.subdiv : undefined
+  if (sub) return (
+    <Blk id="out-quantum" label="Subdivide result" note={proc.run}>
+      <Figures items={[
+        { k: 'Regions', v: `${sub.k}`, note: `one qubit each · measured ${sub.generations} times` },
+        { k: 'Faces', v: fmt.int(sub.faces), note: `from a cage of ${fmt.int(sub.cage_faces)} after ${sub.generations} generations` },
+        { k: 'Solid cells', v: fmt.int(sub.end), note: `${fmt.int(sub.start)} at the start · +${fmt.int(sub.grown)} grown · −${fmt.int(sub.carved)} carved` },
+        ...(proc.qrng ? [{ k: 'Random numbers', v: proc.qrng.device === 'qpu' ? proc.qrng.backend ?? 'real chip' : 'simulator', note: diceNote(proc.qrng) }] : []),
+      ]} />
+    </Blk>
+  )
   if (nat) return (
     <Blk id="out-quantum" label="Evolve result" note={proc.run}>
       <Figures items={[
@@ -294,7 +297,7 @@ export function QuantumOut() {
     </Blk>
   )
   return (
-    <Blk id="out-quantum" label="Quantum result" note={proc.run} tools={<Shows on={legend} what="value scale" set={(v) => setHud({ legend: v })} />}>
+    <Blk id="out-quantum" label="Blur result" note={proc.run} tools={<Shows on={legend} what="value scale" set={(v) => setHud({ legend: v })} />}>
       <Figures items={[
         { k: 'Peak value', v: proc.max.toFixed(2), note: `range ${proc.min.toFixed(2)} – ${proc.max.toFixed(2)}` },
         { k: 'Computed', v: proc.seconds != null ? (proc.seconds < 1 ? Math.round(proc.seconds * 1000) : proc.seconds) : '—', unit: proc.seconds != null && proc.seconds < 1 ? 'ms' : 's',
@@ -309,7 +312,7 @@ export function QuantumOut() {
 
 export function PrintOut() {
   const r = useStore((s) => s.report)
-  if (!r) return <Blk id="out-print" label="Print check"><Empty>After the mesh step, the check of the printed model appears here.</Empty></Blk>
+  if (!r) return <Blk id="out-print" label="Print check"><Empty>Build the mesh to see the print check.</Empty></Blk>
   return (
     <Blk id="out-print" label="Print check" note={r.method === 'advect' ? 'push' : 'threshold'}>
       <Figures items={[
@@ -326,20 +329,20 @@ export function PrintOut() {
   )
 }
 
-function ExportOut() {
+export function ExportOut() {
   const st = useStore()
   return (
     <Blk id="out-export" label="Export" note="output/">
       <div className="row">
-        <QPill kind={st.report ? 'commit' : 'disabled'} size="s" label="Export STL" loading={st.busy.export} onClick={st.exportStl} />
-        {st.exported && <QPill kind="hair" size="s" label="Download" onClick={() => window.open(api.downloadUrl(st.exported!.file))} />}
+        <QPill kind={st.report ? 'commit' : 'disabled'} size="s" label="Export" loading={st.busy.export} onClick={st.exportStl} />
       </div>
       {st.exported ? (
         <div className="qs-mono" style={{ display: 'flex', flexDirection: 'column', gap: 6, lineHeight: 1.3 }}>
-          <span>{st.exported.file}</span>
-          <span style={{ color: 'var(--qs-ink2)' }}>{st.exported.file.replace(/\.stl$/, '.json')} · every setting</span>
+          {(st.exported.files ?? [st.exported.file]).map((f) => (
+            <a key={f} href={api.downloadUrl(f)} style={{ color: 'inherit' }} data-tip="Download">{f}{f === st.exported!.painted ? ' · with colour (Beta)' : f.endsWith('.json') ? ' · every setting' : ''}</a>
+          ))}
         </div>
-      ) : <Empty>Writes an STL at the print height and a .json with every setting used.</Empty>}
+      ) : <Empty>Choose the formats under Export, on the left.</Empty>}
     </Blk>
   )
 }

@@ -2,6 +2,7 @@
 // voxels, Evolve turn by turn or the quantum result, mesh), each step growing up out of the last through
 // a rising plane (or fading in), the cutting plane sweeping with it, and the look cycling. Every piece on the view reads the same state (the turn, the step on
 // screen, the slice), so they move together; scrubbing the clock shows any moment of the pass.
+import { hasHistory } from '../api'
 import { useEffect } from 'react'
 import { clockOf, usePresent, type Cycles, type Reel, type SplitLayer } from '../present'
 import { useStore, type Shading, type Stage } from '../store'
@@ -36,7 +37,7 @@ const planeCycle = (r: Reel) => r.planeSec * (r.planeMode === 'bounce' ? 2 : 1)
 export function storySegments(reel: Reel): Segment[] {
   if (!reel.on) return []
   const s = useStore.getState()
-  const evolve = s.q.mode === 'nations', h = s.evolve.history
+  const evolve = hasHistory(s.q.mode), h = s.evolve.history
   const list: Omit<Segment, 'start'>[] = []
   const hold = reel.hold
   if (reel.segs.model) list.push({ stage: 'model', t: 'Model', dur: hold.model })

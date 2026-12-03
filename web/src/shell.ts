@@ -2,11 +2,12 @@
 // view. Lab is one workspace: it makes the geometry, composes the view over it and sends it out.
 import { create } from 'zustand'
 
-export type Tab = 'lab' | 'research'
+export type Tab = 'lab' | 'present' | 'research'
 export type DrawerTab = 'runtime' | 'evlog' | 'atlas'
 export const TABS: { id: Tab; t: string; d: string; key: string }[] = [
-  { id: 'lab', t: 'Lab', d: 'Make the geometry, compose the view over it and export: model, voxels, quantum or Evolve, mesh, compose, output.', key: '1' },
-  { id: 'research', t: 'Research', d: 'The research behind the project.', key: '2' },
+  { id: 'lab', t: 'Design', d: 'Make the form in five steps: model, voxels, transform, mesh, export.', key: '1' },
+  { id: 'present', t: 'Render', d: 'Compose the view over the result, animate it and capture images and video.', key: '2' },
+  { id: 'research', t: 'Research', d: 'The research behind the project.', key: '3' },
 ]
 
 interface Shell {
@@ -27,9 +28,6 @@ interface Shell {
   rightOpen: boolean
   dock: 'view' | 'full'
   setLayout: (p: Partial<Pick<Shell, 'swap' | 'leftOpen' | 'rightOpen' | 'dock'>>) => void
-  /** Asking whether to leave the model for the start page. */
-  homeAsk: boolean
-  setHomeAsk: (v: boolean) => void
   /** The start page is open (from the title); it closes when a model opens. */
   home: boolean
   setHome: (v: boolean) => void
@@ -44,10 +42,11 @@ const keep = (s: Shell) => {
 
 // Each tab has its own address: Research is #research, Lab the page itself, so a link opens the tab it
 // names and the browser's Back goes between them.
-const tabOfHash = (): Tab | null => (location.hash === '#research' ? 'research' : location.hash === '#lab' ? 'lab' : null)
+// A Research chapter has its own address under #research/ (see carbon/ResearchDocs.tsx).
+const tabOfHash = (): Tab | null => { const h = location.hash; return h === '#research' || h.startsWith('#research/') ? 'research' : h === '#render' || h === '#present' ? 'present' : h === '#lab' ? 'lab' : null }
 function showTab(t: Tab) {
   if (tabOfHash() === t || (t === 'lab' && !location.hash)) return
-  history.pushState(null, '', t === 'research' ? '#research' : location.pathname + location.search)
+  history.pushState(null, '', t === 'research' ? '#research' : t === 'present' ? '#render' : location.pathname + location.search)
 }
 
 export const useShell = create<Shell>()((set, get) => {
@@ -71,8 +70,6 @@ export const useShell = create<Shell>()((set, get) => {
     rightOpen: saved.rightOpen ?? false,
     dock: saved.dock ?? 'view',
     setLayout: (p) => up(p),
-    homeAsk: false,
-    setHomeAsk: (v) => set({ homeAsk: v }),
     home: false,
     setHome: (v) => set({ home: v }),
   }

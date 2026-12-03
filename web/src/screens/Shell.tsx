@@ -27,10 +27,10 @@ export function Resizer({ edge, value, min, max, set }: { edge: 'left' | 'right'
   )
 }
 
-const DRAWER: { id: DrawerTab; t: string; icon: string; render: () => ReactNode }[] = [
-  { id: 'runtime', t: 'Runtime', icon: 'terminal', render: () => <RuntimePanel /> },
-  { id: 'evlog', t: 'Evolve log', icon: 'entangle', render: () => <EvolveLog /> },
-  { id: 'atlas', t: 'Atlas jobs', icon: 'atlas', render: () => <AtlasPanel /> },
+const DRAWER: { id: DrawerTab; t: string; d: string; icon: string; render: () => ReactNode }[] = [
+  { id: 'runtime', t: 'Runtime', d: 'A log of what the app is doing: every step, request and error.', icon: 'terminal', render: () => <RuntimePanel /> },
+  { id: 'evlog', t: 'Evolve log', d: 'What each nation did, turn by turn, in an Evolve run.', icon: 'entangle', render: () => <EvolveLog /> },
+  { id: 'atlas', t: 'Atlas jobs', d: 'Jobs sent to the Atlas quantum service, with their status.', icon: 'atlas', render: () => <AtlasPanel /> },
 ]
 
 /** A side column: a title bar with its controls (swap sides, fold) over its page and rail. Folded, only
@@ -73,9 +73,9 @@ export function Column({ side, title, open, width, onWidth, onFold, onSwap, chil
 }
 
 /** The drawer: runtime, Evolve log and Atlas jobs, and on its tab row the workspace's status (what is
- *  loaded, the latest event, Atlas, theme, help). Folds to that row; docks under the view or along the
- *  whole window. */
-export function Drawer({ content = true }: { content?: boolean }) {
+ *  loaded, the latest event, Atlas, theme, help). Folds to that row. It always sits
+ *  under the 3D view, so the side columns run the full height of the window. */
+export function Drawer() {
   const sh = useShell()
   const errors = useStore((s) => s.log.filter((l) => l.level === 'error').length)
   const cur = DRAWER.find((d) => d.id === sh.drawer) ?? DRAWER[0]
@@ -84,13 +84,11 @@ export function Drawer({ content = true }: { content?: boolean }) {
       {sh.drawerOpen && <Resizer edge="top" value={sh.bottom} min={96} max={Math.round(window.innerHeight * 0.6)} set={(v) => sh.setSize({ bottom: v })} />}
       <div className="ux-drawer__tabs" role="tablist">
         {DRAWER.map((d) => (
-          <button key={d.id} role="tab" aria-selected={d.id === cur.id} className={'ux-tab' + (d.id === cur.id ? ' ux-tab--on' : '')} onClick={() => sh.setDrawer(d.id)}>
+          <button key={d.id} role="tab" aria-selected={d.id === cur.id} className={'ux-tab' + (d.id === cur.id ? ' ux-tab--on' : '')} data-tip={d.t} data-tip-desc={d.d} data-tip-side="top" onClick={() => sh.setDrawer(d.id)}>
             <Icon name={d.icon} size={12} />{d.t}{d.id === 'runtime' && errors > 0 && <span className="ux-tab__n">{errors}</span>}
           </button>
         ))}
         <div className="ux-drawer__status"><Status /></div>
-        {content && <button className="ux-ib" onClick={() => sh.setLayout({ dock: sh.dock === 'view' ? 'full' : 'view' })}
-          data-tip={sh.dock === 'view' ? 'Dock along the whole window' : 'Dock under the view'} aria-label="Change where the drawer docks"><Icon name={sh.dock === 'view' ? 'dockFull' : 'dockView'} /></button>}
         <button className="ux-ib" onClick={() => sh.setDrawerOpen(!sh.drawerOpen)} aria-label={sh.drawerOpen ? 'Fold the drawer' : 'Open the drawer'} data-tip={sh.drawerOpen ? 'Fold' : 'Open'}>
           <Icon name={sh.drawerOpen ? 'chevDown' : 'chevUp'} />
         </button>

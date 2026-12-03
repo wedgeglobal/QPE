@@ -5,7 +5,8 @@ import { Icon } from './Icon'
 import './popover.css'
 
 export function Popover({ icon, title, desc, on, onIcon, children, width = 280, align = 'right' }: {
-  icon: string
+  /** Without an icon the button is the chevron alone, for a menu that belongs to the control beside it. */
+  icon?: string
   title: string
   desc?: string
   /** The icon half shows this state (e.g. overlays on). */
@@ -39,11 +40,13 @@ export function Popover({ icon, title, desc, on, onIcon, children, width = 280, 
   return (
     <div className="qs-pop" ref={root}>
       <div className={'qs-pop__btn' + (open ? ' qs-pop__btn--open' : '')}>
-        <button className={'qs-pop__icon' + (on ? ' qs-pop__icon--on' : '')} aria-label={title}
-          data-tip={title} data-tip-desc={desc} onClick={() => (onIcon ? onIcon() : setOpen(!open))}>
-          <Icon name={icon} />
-        </button>
-        <button className="qs-pop__chev" aria-label={`${title} options`} aria-expanded={open} data-tip={`${title} options`} onClick={() => setOpen(!open)}>
+        {icon && (
+          <button className={'qs-pop__icon' + (on ? ' qs-pop__icon--on' : '')} aria-label={title}
+            data-tip={title} data-tip-desc={desc} onClick={() => (onIcon ? onIcon() : setOpen(!open))}>
+            <Icon name={icon} />
+          </button>
+        )}
+        <button className="qs-pop__chev" aria-label={icon ? `${title} options` : title} aria-expanded={open} data-tip={icon ? `${title} options` : title} data-tip-desc={icon ? undefined : desc} onClick={() => setOpen(!open)}>
           <Icon name="chevDown" size={12} />
         </button>
       </div>

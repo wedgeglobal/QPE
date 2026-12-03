@@ -3,7 +3,7 @@
 // one step at a time, each made of panels that fold. The rail follows the focus, so the step you open
 // is the step the workspace shows, and the other way round. Steps and panels follow Peiyan's page.
 import { useRef } from 'react'
-import { useStore, NATIONS_MAX_GRID, type Stage as StageName } from '../store'
+import { useStore, type Stage as StageName } from '../store'
 import type { Fill, Field as FieldKind, UpAxis, Values, VFilter } from '../api'
 import { Segmented, AxisToggle } from '../qs/Segmented'
 import { Slider, Select, Input } from '../qs/Slider'
@@ -161,6 +161,7 @@ const MODE_HELP = {
   emulator: 'Quantum Blur Core, approximated locally. Live.',
   atlas: 'Runs on Atlas blur-core-v1. Cached in grids/.',
   nations: 'Nations, one qubit each, evolve turn by turn. Local.',
+  subdivide: 'Subdivision steered by one qubit per region. Local.',
 }
 
 export function QuantumIn() {
@@ -218,12 +219,10 @@ export function QuantumIn() {
 /** Evolve's settings (app/nations.py through /api/process mode "nations"). */
 function EvolveIn() {
   const q = useStore((s) => s.q)
-  const n = useStore((s) => s.grid?.n ?? null)
   const setQ = useStore((s) => s.setQ)
   return (
     <>
     <Panel id="in-q-nations" title="Nations" aside={`${q.k} · ${q.turns} turns`}>
-      {n != null && n > NATIONS_MAX_GRID && <Note warn>Evolve works on grids up to {NATIONS_MAX_GRID}³; this one is {n}³.</Note>}
       <Slider label="Nations" value={q.k} min={3} max={16} step={1} defaultValue={12} onChange={(v) => setQ({ k: v })}
         help="Regions the model is split into at the start, one qubit each. At most 16 are alive at once." />
       <Slider label="Turns" value={q.turns} min={5} max={300} step={5} defaultValue={60} onChange={(v) => setQ({ turns: v })}

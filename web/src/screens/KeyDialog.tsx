@@ -10,6 +10,7 @@ export function KeyDialog() {
   const st = useStore()
   const [key, setKey] = useState('')
   const [show, setShow] = useState(false)
+  const [asking, setAsking] = useState(false)   // Remove Key asks once, in the same dialog
   const [test, setTest] = useState<null | { ok: boolean; ms: number; msg?: string }>(null)
   // return focus to whatever opened the dialog (the Atlas button)
   useEffect(() => {
@@ -28,8 +29,7 @@ export function KeyDialog() {
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="kd" role="dialog" aria-modal="true" aria-labelledby="key-title">
         <header className="kd__head">
-          <span className="kd__label">Atlas</span>
-          <span id="key-title" className="kd__title">API key</span>
+                    <span id="key-title" className="kd__title">Atlas API Key</span>
           <button className="kd__close" onClick={close} aria-label="Close" data-tip="Close" data-tip-key="Esc">×</button>
         </header>
         <div className="kd__body">
@@ -53,14 +53,22 @@ export function KeyDialog() {
             </span>
           )}
           <span className="kd__note">Sent as Authorization: Bearer to {IN_BROWSER ? 'Atlas, through the relay' : st.key?.base?.replace(/^https?:\/\//, '') ?? 'api.mothquantum.com'}</span>
-          {st.key?.set && (
-            <button type="button" className="kd__remove" onClick={() => { if (window.confirm('Remove the saved Atlas key from this computer?')) st.clearKey() }}>Remove the saved key</button>
+          {asking && <p className="kd__p kd__p--strong">Remove the saved key? Atlas runs stop until you add one again.</p>}
+          {st.key?.set && !asking && (
+            <button type="button" className="kd__remove" onClick={() => setAsking(true)}>Remove Key</button>
           )}
         </div>
-        <footer className="kd__foot">
-          <button className="kd__btn" disabled={st.busy.keytest} onClick={runTest}>{st.busy.keytest ? 'Testing…' : 'Test connection'}</button>
-          <button className="kd__btn kd__btn--primary" disabled={!key || st.busy.key} onClick={save}>{st.busy.key ? 'Saving…' : 'Save key'}</button>
-        </footer>
+        {asking ? (
+          <footer className="kd__foot">
+            <button autoFocus className="kd__btn" onClick={() => setAsking(false)}>Keep Key</button>
+            <button className="kd__btn kd__btn--danger" onClick={() => { setAsking(false); st.clearKey() }}>Remove Key</button>
+          </footer>
+        ) : (
+          <footer className="kd__foot">
+            <button className="kd__btn" disabled={st.busy.keytest} onClick={runTest}>{st.busy.keytest ? 'Testing…' : 'Test'}</button>
+            <button className="kd__btn kd__btn--primary" disabled={!key || st.busy.key} onClick={save}>{st.busy.key ? 'Saving…' : 'Save'}</button>
+          </footer>
+        )}
       </div>
     </div>
   )

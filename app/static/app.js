@@ -1,6 +1,6 @@
-// Quantum Sculptor 的界面。流程：模型 → 体素化 → 量子处理 → 转回模型。
-// 本地的步骤（体素化、高斯替身、本地模拟、marching cubes）在控件变化时自动重算；
-// 只有提交给 Atlas 需要点按钮。
+// The Quantum Sculptor interface. Pipeline: model → voxelise → quantum processing → back to a model.
+// The local steps (voxelising, Gaussian stand-in, local emulation, marching cubes) recompute automatically when a control changes;
+// only submitting to Atlas needs a button.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,14 +10,14 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// ── 和本地服务通信 ───────────────────────────────────────────────────────
+// ── Talking to the local service ────────────────────────────────────────
 
-// 服务每次启动有一个新的编号。编号变了说明它重启过：内存里的模型、网格和结果都没了，
-// 页面上显示的东西它已经不认识，要把模型重新送回去（见 recover）
+// The service gets a new id every time it starts. A changed id means it restarted: the model, grid and results in memory are gone,
+// it no longer knows what the page shows, and the model has to be sent back (see recover)
 let boot = null;
 
-// 每个标签页一个编号。服务端凭它知道「这个页面又发来了更新的请求」，把它之前还在算的那一次停掉。
-// 存在 sessionStorage 里，刷新之后还是同一个：嫌慢刷新了页面，刷新前还在算的那一次也会被顶掉
+// One id per tab. The server uses it to know this page has sent a newer request, and stops the one it was still computing for it.
+// Kept in sessionStorage, so it survives a reload: reloading out of impatience also pushes out what was being computed before
 const CLIENT = (() => {
   const fresh = Math.random().toString(36).slice(2, 10);
   try {
@@ -34,8 +34,8 @@ async function request(path, options = {}) {
   try {
     res = await fetch(path, { ...options, headers: { ...options.headers, 'X-Client': CLIENT } });
   } catch (e) {
-    const cancelled = e.name === 'AbortError';         // 自己取消的：控件又动了，这一次的结果不要了
-    const err = new Error(cancelled ? '已取消。' : '连不上本地服务。确认启动它的窗口还开着，然后刷新页面。');
+    const cancelled = e.name === 'AbortError';         // cancelled by us: a control moved again and this result is no longer wanted
+    const err = new Error(cancelled ? 'Cancelled.' : 'Cannot reach the local service. Check that the window that started it is still open, then reload the page.');
     err.quiet = cancelled;
     throw err;
   }
@@ -44,17 +44,17 @@ async function request(path, options = {}) {
   if (seen) boot = seen;
   if (restarted) setTimeout(recover, 0);
   if (!res.ok) {
-    let message = `请求失败（HTTP ${res.status}）。`;
+    let message = `Request failed (HTTP ${res.status}).`;
     let superseded = false;
     try {
       const data = await res.json();
       if (data.error) message = data.error;
       superseded = !!data.superseded;
-    } catch (e) { /* 不是 JSON，就用上面的通用说明 */ }
+    } catch (e) { /* not JSON, so the general message above is used */ }
     const err = new Error(message);
     err.status = res.status;
     err.restarted = restarted;
-    // 不用告诉用户的失败：服务重启了（恢复之后会重算），或者被这个页面更新的请求取代了
+    // failures the user need not hear about: the service restarted (it recomputes after recovering), or a newer request from this page superseded it
     err.quiet = restarted || superseded;
     throw err;
   }
@@ -67,7 +67,7 @@ const json = (data, method = 'POST') => ({
 const getJSON = async (path) => (await request(path)).json();
 const postJSON = async (path, data, signal) => (await request(path, { ...json(data), signal })).json();
 
-// 服务端只发有东西的那个盒子，每个数一个字节；这里铺回 n³ 的数组
+// The server sends only the box that holds something, one byte per number; here it is laid back into an n³ array
 async function getGrid(path) {
   const { buffer, meta } = await getBinary(`${path}?compact=1`);
   const n = meta.n, n2 = n * n;
@@ -90,20 +90,20 @@ async function getBinary(path, options) {
   return { meta: JSON.parse(res.headers.get('X-Meta') || '{}'), buffer: await res.arrayBuffer() };
 }
 
-// ── 三维预览 ────────────────────────────────────────────────────────────
-// 所有东西都画在「网格坐标」里（体素 (i,j,k) 的中心在点 (i,j,k)），
-// 再整体缩放到单位立方体，所以四个视图的位置和大小完全对得上。
+// ── 3D preview ──────────────────────────────────────────────────────────
+// Everything is drawn in grid coordinates (the centre of voxel (i,j,k) is the point (i,j,k)),
+// then scaled as a whole to the unit cube, so position and size match exactly across the four views.
 
 class Viewer {
   constructor(host) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.localClippingEnabled = true;         // 扫描视图用裁剪面把两层体素各切掉一半
+    this.renderer.localClippingEnabled = true;         // the scan view uses clipping planes to cut each of the two voxel layers in half
     host.prepend(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
-    this.camera.up.set(0, 0, 1);                       // Z 朝上，和打印方向一致
+    this.camera.up.set(0, 0, 1);                       // Z up, matching the print direction
     this.scene.add(this.camera);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -113,7 +113,7 @@ class Viewer {
     const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.0);
     hemi.position.set(0, 0, 1);
     this.scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);   // 跟着相机走，转到哪面都有明暗
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);   // follows the camera, so there is shading from every side
     key.position.set(-0.6, 0.9, 1);
     this.camera.add(key);
 
@@ -126,17 +126,17 @@ class Viewer {
     this.meshMaterial = new THREE.MeshStandardMaterial({
       roughness: 0.9, metalness: 0, flatShading: true, side: THREE.DoubleSide,
     });
-    // 原来的体素和处理后的体素各用一份材质：扫描时一个只画扫描面以上，一个只画以下
+    // the original voxels and the processed voxels each have their own material: when scanning, one draws only above the scan plane and one only below
     this.voxelMaterials = {
       voxels: new THREE.MeshLambertMaterial({ color: 0xffffff }),
       processed: new THREE.MeshLambertMaterial({ color: 0xffffff }),
     };
     this.cut = {
-      voxels: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),       // 留下面以上的
-      processed: new THREE.Plane(new THREE.Vector3(0, 0, -1), 0),   // 留下面以下的
+      voxels: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),       // keeps what is above the plane
+      processed: new THREE.Plane(new THREE.Vector3(0, 0, -1), 0),   // keeps what is below the plane
     };
     this.scanning = false;
-    this.scanner = new THREE.Group();                  // 扫描面：一张半透明的片和它的边
+    this.scanner = new THREE.Group();                  // the scan plane: a translucent sheet and its outline
     this.scanner.visible = false;
     this.scanFill = new THREE.MeshBasicMaterial({
       transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false,
@@ -171,7 +171,7 @@ class Viewer {
   }
 
   resetView() {
-    this.lookAt(new THREE.Vector3(0, 0, 0.47), 0.95);    // 让单位立方体的外接球刚好放得下
+    this.lookAt(new THREE.Vector3(0, 0, 0.47), 0.95);    // so the unit cube's bounding sphere just fits
   }
 
   lookAt(target, radius) {
@@ -185,7 +185,7 @@ class Viewer {
     this.dirty = true;
   }
 
-  // 把相机对准某一层的内容：瘦高的模型在整个网格里只占一小条，按网格取景会很小
+  // Aim the camera at the content of one layer: a tall thin model takes only a sliver of the whole grid and would look tiny when framed by the grid
   focus(name) {
     const layer = this.layers[name === 'scan' ? 'voxels' : name];
     if (!layer) { this.resetView(); return; }
@@ -205,7 +205,7 @@ class Viewer {
     this.dirty = true;
   }
 
-  // 网格边长变了：重新定缩放，并画出 n³ 的外框和底面格线
+  // The grid's side changed: reset the scale and draw the n³ frame and floor lines
   setGrid(n) {
     this.n = n;
     const s = 1 / n;
@@ -239,8 +239,8 @@ class Viewer {
     this.dirty = true;
   }
 
-  // 扫描面停在第 z 层的底面（z 可以是小数）：它下面画处理后的体素，上面画原来的。null 是不扫描。
-  // 只动裁剪面，不重建体素，所以 256³ 也能一帧一帧地走
+  // The scan plane rests on the floor of layer z (z may be fractional): processed voxels are drawn below it and the original ones above. null means no scan.
+  // Only the clipping planes move and no voxels are rebuilt, so even 256³ can step frame by frame
   setScan(z) {
     const on = z !== null;
     if (on !== this.scanning) {
@@ -251,7 +251,7 @@ class Viewer {
       }
     }
     if (on && this.n) {
-      // 网格坐标里第 z 层的底面在 z - 0.5，换成画面里的高度正好是 z / n
+      // in grid coordinates the floor of layer z is at z - 0.5, which on screen is exactly height z / n
       this.cut.processed.constant = z / this.n;
       this.cut.voxels.constant = -z / this.n;
       this.scanner.position.z = z - 0.5;
@@ -281,7 +281,7 @@ class Viewer {
     this.dirty = true;
   }
 
-  // buffer 的格式：uint32 顶点数、uint32 面数、float32 顶点、uint32 面
+  // buffer format: uint32 vertex count, uint32 face count, float32 vertices, uint32 faces
   setMesh(name, buffer) {
     const head = new DataView(buffer);
     const nv = head.getUint32(0, true), nf = head.getUint32(4, true);
@@ -291,7 +291,7 @@ class Viewer {
     this.put(name, new THREE.Mesh(geometry, this.meshMaterial));
   }
 
-  // 原模型用自己的坐标发过来，这里用体素化给出的矩阵把它摆进网格坐标
+  // The original model arrives in its own coordinates; the matrix from voxelising places it in grid coordinates here
   setTransform(name, rows) {
     const layer = this.layers[name];
     if (!layer) return;
@@ -301,7 +301,7 @@ class Viewer {
     this.dirty = true;
   }
 
-  // 只画表面的体素（至少有一个邻居低于阈值），返回阈值以上的格子总数
+  // Draw only surface voxels (at least one neighbour below the level); returns the total number of cells above the level
   setVoxels(name, data, n, threshold, shaded) {
     const n2 = n * n;
     const cells = [];
@@ -336,7 +336,7 @@ class Viewer {
     return count;
   }
 
-  // 「演化」的一帧：bytes 是盒子 box 里每格属于哪个国家（0 是空的），只画露在外面的，按国家上色
+  // One frame of Evolve: bytes says which nation each cell of box belongs to (0 is empty); only exposed cells are drawn, coloured by nation
   setOwners(name, bytes, box, n) {
     const [[x0, x1], [y0, y1], [z0, z1]] = box;
     const sy = y1 - y0, sz = z1 - z0, sx = x1 - x0;
@@ -376,67 +376,67 @@ class Viewer {
   }
 }
 
-// 国家的颜色。这里颜色是有意义的（区分是哪一国），深浅两种主题下都看得清
+// Nation colours. Colour carries meaning here (which nation it is) and reads clearly in both light and dark themes
 const NATION_HEX = ['#d9634c', '#4b8fd9', '#6fb85e', '#e0b040', '#9a6cd6', '#45b5b5', '#e07fb0', '#8f8f8f',
   '#c7783c', '#6478c8', '#a9c450', '#d6508a', '#57a882', '#cf9f78', '#7a66a8', '#b8b864',
   '#508c64', '#c86464', '#64b4dc', '#b48cc8', '#e6965a', '#78c8a0', '#96785a', '#5a5aa0'];
 const NATION_COLORS = NATION_HEX.map((hex) => new THREE.Color(hex));
 const NATION_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWX';
 
-// ── 状态 ────────────────────────────────────────────────────────────────
+// ── State ───────────────────────────────────────────────────────────────
 
 const VIEWS = ['model', 'voxels', 'processed', 'result', 'scan'];
-const MODE_LABEL = { gaussian: '高斯替身', emulator: '本地模拟', atlas: 'Atlas', nations: '演化' };
+const MODE_LABEL = { gaussian: 'Gaussian stand-in', emulator: 'Local emulation', atlas: 'Atlas', nations: 'Evolve' };
 const MODE_HELP = {
-  gaussian: '普通的高斯模糊，只用来检查流程是否走得通，和量子效果无关。',
-  emulator: '在本机近似模拟 Quantum Blur Core，分块方式和 Atlas 一样，拖动参数会实时更新。最终效果以 Atlas 的结果为准。',
-  atlas: '把体素网格提交给 Atlas 的 blur-core-v1，大网格会自动分块。相同参数和实验名的结果会缓存，不会重复提交。',
-  nations: '把模型分成几块，每块是一个「国家」、对应一个量子比特。测量之前每国都处在「做」和「不做」的叠加里；'
-    + '每回合问它一件事，测出来是什么就做什么：进攻或逃离，筑墙或分裂，生长或萎缩。国家会结盟、被吞并、'
-    + '独立、逃离大陆、灭亡。量子态在本机模拟；随机数可以用本机的，也可以向 Atlas 取。',
+  gaussian: 'An ordinary Gaussian blur, only for checking that the pipeline works; it has nothing to do with the quantum effect.',
+  emulator: 'Approximates Quantum Blur Core on this computer, tiled the way Atlas tiles, and updates live as you drag. The final effect is whatever Atlas returns.',
+  atlas: 'Submits the voxel grid to blur-core-v1 on Atlas; a large grid is tiled automatically. Results for the same settings and experiment name are cached and not submitted again.',
+  nations: 'Divides the model into blocks; each block is a nation and one qubit. Before measurement every nation is in a superposition of doing and not doing; '
+    + 'each turn it is asked one thing and does whatever is measured: attack or flee, fortify or split, grow or wither. Nations ally, are annexed, '
+    + 'become independent, leave the continent and die out. The quantum state is simulated on this computer; random numbers can be local or come from Atlas.',
 };
 const SOURCE_HELP = {
-  local: '本机的伪随机数，不找 Atlas。同一个实验名每次得到同一段历史，换一个名字就是另一段。',
-  qrng: '点「开始运行」时向 Atlas 的 comet-qrng-v1 取一池随机字节：建国怎么分、每回合问什么、测出什么，都从里面拿。'
-    + '每次运行提交一个任务，花 5 个 credits，得到的历史不会重样。取回之后再调参数，用的还是这一池，不再提交。',
+  local: 'Pseudo-random numbers from this computer, without Atlas. The same experiment name gives the same history every time; another name gives another.',
+  qrng: 'Run on Atlas fetches a pool of random bytes from comet-qrng-v1 on Atlas: how the nations are founded, what each turn asks and what is measured all draw from it. '
+    + 'Each run submits one job, costs 5 credits, and gives a history that never repeats. Changing settings afterwards still uses this pool and submits nothing.',
 };
 const DEVICE_HELP = {
-  emu: 'Atlas 的模拟器。出来的是伪随机数，引擎自己把它评为「只作对照」，适合先把流程走通。',
-  qpu: '真的 IBM 量子芯片，用的是 Moth 的 IBM 账户：一次占用芯片约 5 秒，从提交到取回大约 2 分钟，'
-    + '结果里会写明是哪一块芯片。账户没有权限时提交会被拒绝，不花额度。',
+  emu: 'The Atlas emulator. It gives pseudo-random numbers, which the engine itself grades as for comparison only; good for getting the pipeline working first.',
+  qpu: 'A real IBM quantum chip, on Moth\'s IBM account: about 5 seconds of chip time per run and about 2 minutes from submission to result; '
+    + 'the result states which chip it was. When the account lacks permission the submission is refused and costs no credits.',
 };
 const ATLAS_STATE = {
-  submitting: '正在提交', queued: '排队中', pending: '排队中', running: '运行中', processing: '运行中',
-  evolving: '随机字节已取回，正在演化',
+  submitting: 'Submitting', queued: 'Queued', pending: 'Queued', running: 'Running', processing: 'Running',
+  evolving: 'Random bytes fetched, evolving',
 };
 
 const state = {
   key: null,
-  model: null,          // 服务端返回的模型信息
-  grid: null,           // 体素网格信息
-  gridData: null,       // Float32Array，n³
-  proc: null,           // 处理结果的信息
-  procData: null,       // Float32Array，n³，已归一化到 0–1
+  model: null,          // model information returned by the server
+  grid: null,           // voxel grid information
+  gridData: null,       // Float32Array, n³
+  proc: null,           // information about the processed result
+  procData: null,       // Float32Array, n³, normalised to 0–1
   procCount: 0,
-  report: null,         // 打印检查
+  report: null,         // print check
   meshError: null,
   view: 'model',
   slicePref: 'processed',
-  adopt: false,         // 服务端有新的处理结果等着取（Atlas 任务完成、或刷新页面后恢复）
-  partial: false,       // 「处理后」里现在是 Atlas 算到一半的样子
-  frameNext: false,     // 下一次体素化完成后把相机对准模型
-  frame: null,          // 「演化」现在显示的那一回合：{ turn, turns, bytes, box, record }
-  saga: null,           // 「演化」的整段历史：每回合各国问了什么、答了什么、做了什么，关系和大事
-  recovered: false,     // 服务重启后刚把模型送回去：Atlas 的结果从缓存里读回来
-  pool: null,           // 「演化」手上那一池 Atlas 随机字节的任务号：调参数时用它重算，不再提交
+  adopt: false,         // the server has a new processed result waiting (an Atlas job finished, or restoring after a reload)
+  partial: false,       // Processed currently shows an Atlas computation half-way
+  frameNext: false,     // aim the camera at the model after the next voxelising
+  frame: null,          // the Evolve turn now shown: { turn, turns, bytes, box, record }
+  saga: null,           // the whole Evolve history: what each nation was asked, answered and did each turn, ties and events
+  recovered: false,     // the model was just sent back after a service restart: Atlas results are read back from the cache
+  pool: null,           // job id of the pool of Atlas random bytes Evolve holds: changing settings recomputes from it without submitting
   atlasJob: null,
-  run: null,            // 正在 Atlas 上跑的那次提交：分块进度、实验名
+  run: null,            // the submission now running on Atlas: tile progress, experiment name
   atlasStatus: null,    // [dot, text]
 };
 
 let viewer;
 
-// ── 读控件 ──────────────────────────────────────────────────────────────
+// ── Reading controls ────────────────────────────────────────────────────
 
 const segValue = (id) => $(id).querySelector('[aria-checked="true"]').dataset.value;
 
@@ -480,8 +480,8 @@ const voxelParams = () => ({
 });
 
 const VALUES_HELP = {
-  coverage: '先把模型变成距离场，再算每个格子被占的比例。0.5 的等值面就是模型真实的表面。',
-  binary: '最初的做法。表面碰到的格子全算实心，模型会比原来胖半格多；以前用这种方式算过的 Atlas 结果可以直接读缓存。',
+  coverage: 'Turns the model into a distance field, then computes how much of each cell is occupied. The 0.5 isosurface is the model\'s true surface.',
+  binary: 'The original method. Every cell the surface touches counts as solid, making the model over half a cell fatter; Atlas results computed this way earlier can be read from the cache.',
 };
 
 const processParams = () => ({
@@ -518,12 +518,12 @@ const meshParams = () => ({
 });
 
 const METHOD_HELP = {
-  threshold: '在量子结果上直接取等值面。细节受量子网格分辨率的限制。',
-  advect: '先把原模型变成细的距离场，再让量子结果推着它的表面走（Houdini 里 VDB Advect 的做法）。'
-    + '量子计算用很粗的网格就行，细节留在细网格里。',
+  threshold: 'Takes the isosurface directly on the quantum result. Detail is limited by the resolution of the quantum grid.',
+  advect: 'Turns the original model into a fine distance field, then lets the quantum result push its surface (what VDB Advect does in Houdini). '
+    + 'The quantum computation can use a very coarse grid while the detail stays in the fine grid.',
 };
 
-// 细化后的网格最多 256³：量子网格越大，能选的倍数越少
+// The refined grid is at most 256³: the larger the quantum grid, the fewer factors to choose from
 function syncRefine() {
   const select = $('refine-select');
   const n = state.grid ? state.grid.n : 32;
@@ -531,7 +531,7 @@ function syncRefine() {
   if (select.selectedOptions[0].disabled) select.value = String(Math.max(1, 256 / n));
 }
 
-// ── 提示 ────────────────────────────────────────────────────────────────
+// ── Toasts ──────────────────────────────────────────────────────────────
 
 function element(tag, className, text) {
   const el = document.createElement(tag);
@@ -548,7 +548,7 @@ function toast(message, kind = 'err') {
   el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
   const close = element('button', '', '×');
   close.type = 'button';
-  close.setAttribute('aria-label', '关闭');
+  close.setAttribute('aria-label', 'Close');
   close.addEventListener('click', () => el.remove());
   el.append(element('span', `dot ${kind}`), element('span', '', message), close);
   host.append(el);
@@ -572,16 +572,16 @@ function setStatusLine(id, status) {
   if (status) el.replaceChildren(element('span', `dot ${status[0]}`), element('span', '', status[1]));
 }
 
-// ── 重算：模型 → 体素 → 处理 → 模型 ─────────────────────────────────────────
-// 控件一变就把对应的阶段标脏；同一时间只跑一条链，跑的时候又变了就从最早变的那一步重来。
-// 正在等服务算的那一步如果已经没用了（它自己或它的上游又变了），马上放弃，不等它算完：
-// 服务端收到更新的请求后也会把旧的那次停下。调参时拖一下滑块不会被上一次的计算卡住。
+// ── Recompute: model → voxels → processing → model ─────────────────────────
+// A control change marks its stage dirty; only one chain runs at a time, and if something changes meanwhile it restarts from the earliest changed step.
+// If the step waiting on the service is no longer useful (it or something upstream changed again), it is dropped at once without waiting:
+// the server also stops the old one when it receives the newer request. Dragging a slider is never held up by the previous computation.
 
 const STAGE = { mesh: 1, process: 2, voxel: 3 };
 let dirty = 0, pumping = false, timer = null;
-let flight = null;        // 正在等服务算的那一步：{ stage, abort }
-let quietUntil = 0;       // 控件还在动，过了这个时刻再发请求
-let loading = false;      // 正在换模型：这期间不重算，也不接受再换一个
+let flight = null;        // the step waiting on the service: { stage, abort }
+let quietUntil = 0;       // controls are still moving; send the request after this moment
+let loading = false;      // a model is being changed: no recomputing meanwhile, and no second change accepted
 
 function invalidate(stage, delay = 0) {
   dirty = Math.max(dirty, stage);
@@ -606,9 +606,9 @@ async function pump() {
       dirty = 0;
       try {
         for (const [s, run] of [[STAGE.voxel, doVoxelize], [STAGE.process, doProcess], [STAGE.mesh, doMesh]]) {
-          if (s > stage) continue;                     // 这一级没变，不用重算
-          if (dirty > s) break;                        // 上游又变了：从那里重来
-          dirty = 0;                                   // 这一级和下游刚变的，接下来都会算到
+          if (s > stage) continue;                     // this stage did not change, so no recompute
+          if (dirty > s) break;                        // upstream changed again: restart from there
+          dirty = 0;                                   // this stage and whatever just changed downstream are all about to be computed
           const ctl = new AbortController();
           flight = { stage: s, abort: () => ctl.abort() };
           try {
@@ -633,7 +633,7 @@ async function idle() {
   while (pumping || dirty) await sleep(30);
 }
 
-// 换模型之前：排着队要算的、正在算的都作废，等手头那一步停下
+// Before changing the model: whatever is queued or computing is void; wait for the step in hand to stop
 async function halt() {
   dirty = 0;
   if (flight) flight.abort();
@@ -647,7 +647,7 @@ async function doVoxelize(signal) {
   state.grid = info;
   state.gridData = data;
   state.proc = state.procData = state.report = state.meshError = state.frame = null;
-  state.adopt = state.partial = false;                 // 服务端换了网格，旧的处理结果已经作废
+  state.adopt = state.partial = false;                 // the server has a new grid, so the old processed result is void
   stopScan();
   scan.z = scan.goal = 0;
   $('pad-input').value = info.pad;
@@ -657,8 +657,8 @@ async function doVoxelize(signal) {
   viewer.clear('processed');
   viewer.clear('result');
   syncSliceRange();
-  syncRefine();                                        // 网格变大了，细化倍数可能要跟着降
-  if (state.frameNext) {                               // 新模型第一次体素化完，把相机对准它
+  syncRefine();                                        // the grid got larger, so the refine factor may have to drop
+  if (state.frameNext) {                               // a new model finished its first voxelising: aim the camera at it
     state.frameNext = false;
     viewer.focus('voxels');
   }
@@ -675,26 +675,26 @@ async function doProcess(signal) {
   const recovered = state.recovered;
   state.recovered = false;
   if (params.mode === 'atlas') {
-    // Atlas 只在点按钮时提交。服务重启后例外：算过的结果都在缓存里，读回来不用提交
+    // Atlas is submitted only by the button. After a service restart is the exception: computed results are all cached and are read back without submitting
     if (!recovered) return;
     let found = null;
-    try { found = await postJSON('/api/process', { ...params, cached_only: true }); } catch (e) { /* 读不回来就等用户自己点 */ }
+    try { found = await postJSON('/api/process', { ...params, cached_only: true }); } catch (e) { /* if it cannot be read back, wait for the user to click */ }
     if (found && found.status === 'done') await adoptProcessed();
     return;
   }
   if (params.mode === 'nations' && params.source === 'qrng') {
-    // Atlas 的随机字节只在点「开始运行」时取。手上已经有一池：调参数就用它重算，不花额度
+    // Atlas random bytes are fetched only by Run on Atlas. With a pool already in hand, changing settings recomputes from it at no cost
     if (!state.pool) return;
     try {
       await postJSON('/api/process', { ...params, qrng_job: state.pool }, signal);
     } catch (e) {
-      if (e.status === 404) state.pool = null;         // 这一池在本机找不到了，要重新取
+      if (e.status === 404) state.pool = null;         // this pool is no longer on this computer and must be fetched again
       throw e;
     }
     await adoptProcessed();
     return;
   }
-  if (params.axes.length === 0) throw new Error('至少选择一个模糊方向（X、Y 或 Z）。');
+  if (params.axes.length === 0) throw new Error('Choose at least one blur axis (X, Y or Z).');
   await postJSON('/api/process', params, signal);
   await adoptProcessed();
 }
@@ -710,10 +710,10 @@ async function adoptProcessed() {
   if (meta.proc.mode === 'nations') {
     state.saga = await getJSON('/api/nations/history');
     sagaBuilt = null;
-    state.frame = await getTurn(meta.proc.nations.turns);     // 先显示最后一回合
+    state.frame = await getTurn(meta.proc.nations.turns);     // show the last turn first
     if (meta.proc.qrng) state.pool = meta.proc.job_id;
   }
-  // 服务端会把实验名整理成能当文件名的样子，写回来保持一致
+  // the server tidies the experiment name into something usable as a file name; write it back to stay consistent
   if (document.activeElement !== $('run-input')) $('run-input').value = meta.proc.run;
   paintProcessed();
 }
@@ -727,7 +727,7 @@ function paintProcessed() {
   state.procCount = viewer.setVoxels('processed', state.procData, state.grid.n, level(), true);
 }
 
-// ── 演化：一回合一回合地看 ───────────────────────────────────────────────────
+// ── Evolve: watching turn by turn ───────────────────────────────────────────
 
 const turns = { timer: null, busy: false };
 
@@ -744,7 +744,7 @@ async function showTurn(turn) {
     state.frame = await getTurn(Math.min(Math.max(turn, 0), state.frame.turns));
     paintProcessed();
   } catch (e) {
-    stopTurns();                                       // 结果已经换掉了，这一段历史取不到了
+    stopTurns();                                       // the result has been replaced, so this history can no longer be fetched
   }
   turns.busy = false;
   renderTurns();
@@ -767,7 +767,7 @@ function playTurns() {
     } else {
       showTurn(state.frame.turn + 1);
     }
-  }, Math.max(120, Math.min(350, 15000 / state.frame.turns)));     // 历史长就放快一点，整段大约 15 秒
+  }, Math.max(120, Math.min(350, 15000 / state.frame.turns)));     // a long history plays faster; the whole takes about 15 seconds
 }
 
 function renderTurns() {
@@ -779,18 +779,18 @@ function renderTurns() {
   $('turn-t').max = f.turns;
   $('turn-t').value = f.turn;
   paintSlider($('turn-t'));
-  $('turn-out').textContent = `第 ${f.turn} / ${f.turns} 回合`;
-  $('turn-play').textContent = turns.timer ? '暂停' : f.turn >= f.turns ? '重放' : '播放';
+  $('turn-out').textContent = `Turn ${f.turn} / ${f.turns}`;
+  $('turn-play').textContent = turns.timer ? 'Pause' : f.turn >= f.turns ? 'Replay' : 'Play';
   if (view === 'processed') $('stage-foot-text').textContent = footText('processed');
 }
 
-// ── 演化的侧栏：国家之间的关系、这一回合的事、大事记 ─────────────────────────────
+// ── The Evolve sidebar: ties between nations, this turn's events, the chronicle ──
 
-const ASK_LABEL = { attack: '进攻', defend: '防守', explore: '探索' };
-const DEATH_CAUSE = { conquered: '领土被占光', withered: '自己萎缩殆尽', war: '毁于战争', fled: '在逃离中消失', gone: '' };
+const ASK_LABEL = { attack: 'attack', defend: 'defend', explore: 'explore' };
+const DEATH_CAUSE = { conquered: 'all territory taken', withered: 'withered away', war: 'destroyed in war', fled: 'vanished while fleeing', gone: '' };
 const MAJOR = new Set(['annex', 'death', 'split', 'exile', 'breach', 'ally', 'rift', 'war']);
 const SVG = 'http://www.w3.org/2000/svg';
-let sagaBuilt = null;     // 大事记是给哪一段历史建的
+let sagaBuilt = null;     // which history the chronicle was built for
 
 function nationTag(i) {
   const tag = element('span', 'nation');
@@ -800,16 +800,16 @@ function nationTag(i) {
   return tag;
 }
 
-// 把一件事写成一句话。数组里的数字是国家，会换成带颜色的名字
+// Write one event as a sentence. Numbers in the array are nations and become coloured names
 function eventParts(e) {
-  if (e.type === 'annex') return [e.who, ' 吞并了 ', e.whom];
-  if (e.type === 'death') return [e.who, ' 灭亡了', DEATH_CAUSE[e.cause] ? `（${DEATH_CAUSE[e.cause]}）` : ''];
-  if (e.type === 'split') return [e.whom, ' 从 ', e.who, ' 独立'];
-  if (e.type === 'exile') return [e.who, ' 逃离了大陆'];
-  if (e.type === 'ally') return [e.who, ' 和 ', e.whom, ' 结盟'];
-  if (e.type === 'rift') return [e.who, ' 和 ', e.whom, ' 决裂'];
-  if (e.type === 'war') return [e.who, ' 和 ', e.whom, ' 互相开战，边界裂开'];
-  if (e.type === 'breach') return [...e.who.flatMap((a, n) => (n ? ['、', a] : [a])), ' 联手攻破了 ', e.whom, ' 的防守'];
+  if (e.type === 'annex') return [e.who, ' annexed ', e.whom];
+  if (e.type === 'death') return [e.who, ' died out', DEATH_CAUSE[e.cause] ? ` (${DEATH_CAUSE[e.cause]})` : ''];
+  if (e.type === 'split') return [e.whom, ' became independent from ', e.who];
+  if (e.type === 'exile') return [e.who, ' left the continent'];
+  if (e.type === 'ally') return [e.who, ' allied with ', e.whom];
+  if (e.type === 'rift') return [e.who, ' broke with ', e.whom];
+  if (e.type === 'war') return [e.who, ' and ', e.whom, ' went to war with each other, and the border cracked'];
+  if (e.type === 'breach') return [...e.who.flatMap((a, n) => (n ? [', ', a] : [a])), ' together broke through the defence of ', e.whom];
   return [e.type];
 }
 
@@ -819,11 +819,11 @@ function sentence(parts) {
   return line;
 }
 
-// 这个国家这一回合做了什么。进攻的话返回 null，由调用的地方写上打的是谁
+// What this nation did this turn. For an attack it returns null, and the caller writes who was attacked
 function actionText(r, i) {
-  if (r.action[i] === 'attack') return r.attacks.some(([from]) => from === i) ? null : '进攻（没有邻国）';
-  return { fortify: '筑墙', grow: '生长', flee: '逃离', split: '分裂', wither: '萎缩',
-    waver: '想分裂，没分成' }[r.action[i]] || '';
+  if (r.action[i] === 'attack') return r.attacks.some(([from]) => from === i) ? null : 'attack (no neighbour)';
+  return { fortify: 'fortify', grow: 'grow', flee: 'flee', split: 'split', wither: 'wither',
+    waver: 'wanted to split but could not' }[r.action[i]] || '';
 }
 
 function svgNode(tag, attrs) {
@@ -838,9 +838,9 @@ function renderSaga() {
   $('saga-card').hidden = !on;
   if (!on) return;
   const r = f.record;
-  $('saga-turn').textContent = `第 ${f.turn} / ${f.turns} 回合`;
+  $('saga-turn').textContent = `Turn ${f.turn} / ${f.turns}`;
 
-  // 关系图：位置就是各国在模型上的位置（正面看），逃走的会飘出去
+  // Tie graph: positions are where the nations sit on the model (front view); those that fled drift away
   if (!saga.frame) {
     const homes = saga.turns.flatMap((t) => t.home.filter(Boolean));
     const spread = (axis) => Math.max(...homes.map((h) => h[axis])) - Math.min(...homes.map((h) => h[axis]));
@@ -866,7 +866,7 @@ function renderSaga() {
   for (const [i, j] of r.attacks) {
     if (!at[i] || !at[j]) continue;
     const dx = at[j][0] - at[i][0], dy = at[j][1] - at[i][1], d = Math.hypot(dx, dy) || 1;
-    const stop = Math.max(d - radius(j) - 5, 0) / d;                 // 箭头停在对方圆的边上
+    const stop = Math.max(d - radius(j) - 5, 0) / d;                 // the arrow stops at the edge of the other circle
     parts.push(svgNode('line', { x1: at[i][0], y1: at[i][1], x2: at[i][0] + dx * stop, y2: at[i][1] + dy * stop,
       'stroke-width': 1.5, 'marker-end': 'url(#saga-arrow)', style: 'stroke: var(--red-700)' }));
   }
@@ -889,17 +889,17 @@ function renderSaga() {
   defs.append(marker);
   graph.replaceChildren(defs, ...parts);
 
-  // 这一回合的事
+  // this turn's events
   const happened = r.events.map((e) => sentence(eventParts(e)));
-  if (f.turn === 0) happened.unshift(sentence([`建国：${saga.k} 个国家。`]));
-  if (!happened.length) happened.push(sentence(['这一回合没有大事。']));
+  if (f.turn === 0) happened.unshift(sentence([`Founding: ${saga.k} nations.`]));
+  if (!happened.length) happened.push(sentence(['Nothing notable this turn.']));
   $('saga-now').replaceChildren(...happened.map((line) => {
     const li = element('li');
     li.append(line);
     return li;
   }));
 
-  // 每个国家：地盘、被问了什么、测量前的概率、结果
+  // each nation: territory, what it was asked, the probability before measurement, the outcome
   const rows = [];
   r.size.forEach((size, i) => {
     const name = nationTag(i);
@@ -911,20 +911,20 @@ function renderSaga() {
     if (!size) {
       name.classList.add('gone');
       did.classList.add('gone');
-      did.textContent = '已灭亡';
+      did.textContent = 'Died out';
     } else if (!r.action[i]) {
-      did.textContent = `${fmt(size)} 格`;
+      did.textContent = `${fmt(size)} cells`;
     } else {
       const text = actionText(r, i);
       const target = (r.attacks.find(([from]) => from === i) || [])[1];
-      did.append(`问${ASK_LABEL[r.asked[i]]} ${Math.round(100 * r.odds[i])}% → ${r.said[i] ? '是' : '否'}：`,
-        ...(text === null ? ['进攻 ', nationTag(target)] : [text]));
+      did.append(`asked ${ASK_LABEL[r.asked[i]]} ${Math.round(100 * r.odds[i])}% → ${r.said[i] ? 'yes' : 'no'}: `,
+        ...(text === null ? ['attack ', nationTag(target)] : [text]));
     }
     rows.push(name, bar, did);
   });
   $('saga-nations').replaceChildren(...rows);
 
-  // 大事记：整段历史只建一次，之后只标出现在放到哪里
+  // Chronicle: built once for the whole history; afterwards only the present position is marked
   const log = $('saga-log');
   if (sagaBuilt !== saga) {
     sagaBuilt = saga;
@@ -933,7 +933,7 @@ function renderSaga() {
       li.dataset.turn = t.turn;
       const jump = element('button', '', String(t.turn));
       jump.type = 'button';
-      jump.setAttribute('aria-label', `跳到第 ${t.turn} 回合`);
+      jump.setAttribute('aria-label', `Jump to turn ${t.turn}`);
       jump.addEventListener('click', () => {
         stopTurns();
         showTurn(t.turn);
@@ -941,7 +941,7 @@ function renderSaga() {
       li.append(jump, sentence(eventParts(e)));
       return li;
     }));
-    if (!items.length) items.push(Object.assign(element('li'), { textContent: '这段历史里没有大事。' }));
+    if (!items.length) items.push(Object.assign(element('li'), { textContent: 'Nothing notable in this history.' }));
     log.replaceChildren(...items);
   }
   let current = null;
@@ -966,15 +966,15 @@ async function doMesh(signal) {
     state.report = meta;
   } catch (e) {
     if (e.status !== 400) throw e;
-    viewer.clear('result');                            // 比如阈值超出了数据范围
+    viewer.clear('result');                            // for example, the level is outside the data range
     state.meshError = e.message;
   }
 }
 
-// ── 模型 ────────────────────────────────────────────────────────────────
+// ── Model ───────────────────────────────────────────────────────────────
 
 async function loadModel(send) {
-  if (loading) return;                                 // 上一个还没载入完，不排队
+  if (loading) return;                                 // the previous one is still loading; no queueing
   loading = true;
   await halt();
   $('spinner').hidden = false;
@@ -983,13 +983,13 @@ async function loadModel(send) {
     state.model = await send();
     $('up-select').value = state.model.up;
     const { buffer } = await getBinary('/api/model/mesh');
-    // 换了模型，服务端已经清掉后面几步的结果，这里同步清掉
+    // the model changed and the server has cleared the results of the later steps; clear them here too
     state.grid = state.gridData = state.proc = state.procData = state.report = state.meshError = null;
     state.frame = null;
     state.adopt = state.partial = false;
     for (const name of ['voxels', 'processed', 'result']) viewer.clear(name);
     viewer.setMesh('model', buffer);
-    viewer.layers.model.visible = false;               // 等体素化给出位置再显示
+    viewer.layers.model.visible = false;               // shown once voxelising gives its position
     state.view = 'voxels';
     state.frameNext = true;
     $('export-result').hidden = true;
@@ -1003,7 +1003,7 @@ async function loadModel(send) {
   render();
 }
 
-// 本地服务重启过：把正在用的模型从 input/ 重新打开，再按页面上现在的参数从体素化重算一遍
+// The local service restarted: reopen the model in use from input/, then recompute from voxelising with the settings now on the page
 let recovering = false;
 
 async function recover() {
@@ -1013,18 +1013,18 @@ async function recover() {
     await halt();
     const up = $('up-select').value;
     const turned = up !== state.model.up;
-    toast('本地服务重启过，正在重新载入模型并重算。', 'info');
+    toast('The local service restarted. Reloading the model and recomputing.', 'info');
     $('spinner').hidden = false;
     if (state.model.builtin) {
-      // 测试杯子要重新造：从 test_cup.stl 读回来的有浮点误差，Atlas 的缓存会对不上
+      // the test cup is made anew: the one read back from test_cup.stl has floating-point error and the Atlas cache would not match
       state.model = await postJSON('/api/model/test-cup');
       if (up !== '+z') state.model = await postJSON('/api/model/orient', { up });
     } else {
-      // 文件名一般跟着模型信息来；没有的话，「已经在 input/ 里的模型」那一栏选中的就是它
+      // the file name usually comes with the model information; without it, it is the one selected under Models already in input/
       const name = state.model.file || $('model-select').value;
       state.model = await postJSON('/api/model/open', { name, up });
     }
-    if (turned) {                                      // 重启前正好在改朝向：模型也要换成转过的
+    if (turned) {                                      // the orientation was being changed just before the restart: the model has to be the turned one too
       viewer.setMesh('model', (await getBinary('/api/model/mesh')).buffer);
       viewer.layers.model.visible = false;
       state.frameNext = true;
@@ -1033,19 +1033,19 @@ async function recover() {
     invalidate(STAGE.voxel);
   } catch (e) {
     $('spinner').hidden = true;
-    toast(`本地服务重启过，模型没能重新载入，请重新选择模型。（${e.message}）`);
+    toast(`The local service restarted and the model could not be reloaded. Choose the model again. (${e.message})`);
   }
   recovering = loading = false;
 }
 
-// input/ 里已有的模型：重启或换机器之后不用再上传
+// Models already in input/: no need to upload again after a restart or on another machine
 async function refreshModels() {
   let models = [];
-  try { models = await getJSON('/api/models'); } catch (e) { /* 列不出来就不显示这一栏 */ }
+  try { models = await getJSON('/api/models'); } catch (e) { /* if they cannot be listed, the field is not shown */ }
   const select = $('model-select');
   const current = state.model ? state.model.name : null;
-  select.replaceChildren(new Option('选择一个打开…', ''),
-    ...models.map((m) => new Option(m.mb >= 0.1 ? `${m.name}（${m.mb} MB）` : m.name, m.name)));
+  select.replaceChildren(new Option('Choose one to open…', ''),
+    ...models.map((m) => new Option(m.mb >= 0.1 ? `${m.name} (${m.mb} MB)` : m.name, m.name)));
   const match = models.find((m) => m.name.replace(/\.[^.]+$/, '') === current);
   select.value = match ? match.name : '';
   $('model-list-field').hidden = models.length === 0;
@@ -1068,7 +1068,7 @@ async function submitAtlas() {
     openKeyModal();
     return;
   }
-  state.atlasStatus = ['info', '正在提交…'];
+  state.atlasStatus = ['info', 'Submitting…'];
   render();
   try {
     const r = await postJSON('/api/process', processParams());
@@ -1080,7 +1080,7 @@ async function submitAtlas() {
   }
 }
 
-// 「演化」向 Atlas 取一池随机字节，取回来就用它演化。每点一次提交一个任务
+// Evolve fetches a pool of random bytes from Atlas and evolves with it once fetched. Each click submits one job
 async function startRun() {
   if (state.atlasJob) return;
   await idle();
@@ -1088,7 +1088,7 @@ async function startRun() {
     openKeyModal();
     return;
   }
-  state.atlasStatus = ['info', '正在提交…'];
+  state.atlasStatus = ['info', 'Submitting…'];
   render();
   try {
     watchAtlas(await postJSON('/api/process', processParams()));
@@ -1105,24 +1105,24 @@ function runFinished(job) {
   }
   state.pool = job.pool;
   if (job.stale) {
-    // 字节已经存在本机：接下来的重算会用它，不用再取
-    state.atlasStatus = ['warn', '随机字节已经取回。等待期间体素网格改过，现在用这一池字节在新的网格上演化。'];
+    // the bytes are already on this computer: the recompute that follows uses them without fetching again
+    state.atlasStatus = ['warn', 'The random bytes have been fetched. The voxel grid changed while waiting, so this pool now evolves on the new grid.'];
   } else {
-    state.atlasStatus = ['ok', `完成：从 Atlas 取回 ${fmt(job.meta.qrng.bytes)} 个随机字节，`
-      + `用时 ${formatWait(job.meta.seconds)}。${job.note ? `${job.note}。` : ''}`];
+    state.atlasStatus = ['ok', `Done: fetched ${fmt(job.meta.qrng.bytes)} random bytes from Atlas `
+      + `in ${formatWait(job.meta.seconds)}.${job.note ? ` ${job.note}` : ''}`];
     state.adopt = true;
   }
   if (state.view !== 'result') state.view = 'processed';
   invalidate(STAGE.process);
 }
 
-// 跟着一次提交直到它结束。刷新页面后也从这里接回去
+// Follow a submission until it ends. After a reload the page reconnects from here too
 async function watchAtlas(job) {
   state.atlasJob = job.job_id;
   state.run = job;
   if (job.kind !== 'qrng') {
     stopScan();
-    scan.z = scan.goal = 0;                            // 扫描面从底下重新开始
+    scan.z = scan.goal = 0;                            // the scan plane starts again from the bottom
   }
   revealJobs();
   render();
@@ -1134,8 +1134,8 @@ async function watchAtlas(job) {
       state.run = job;
       if (job.status === 'running') {
         const label = ATLAS_STATE[job.atlas_status] || job.atlas_status;
-        const tiles = job.tiles_total > 1 ? `分块 ${job.tiles_done} / ${job.tiles_total} · ` : `${label} · `;
-        state.atlasStatus = ['info', `${tiles}已等待 ${formatWait(job.elapsed)}${job.note ? `。${job.note}` : ''}`];
+        const tiles = job.tiles_total > 1 ? `Tile ${job.tiles_done} / ${job.tiles_total} · ` : `${label} · `;
+        state.atlasStatus = ['info', `${tiles}waited ${formatWait(job.elapsed)}${job.note ? `. ${job.note}` : ''}`];
         const gap = state.grid && state.grid.n >= 256 ? 5000 : 2500;
         if (job.tiles_total > 1 && job.tiles_done > 0 && job.version !== seen
             && performance.now() - lastPartial > gap) {
@@ -1153,24 +1153,24 @@ async function watchAtlas(job) {
       }
       if (job.status !== 'done' || job.stale) dropPartial();
       if (job.status === 'failed') state.atlasStatus = ['err', job.error];
-      else if (job.stale) state.atlasStatus = ['warn', '结果已返回并缓存。等待期间体素网格改过，所以没有套用。'];
+      else if (job.stale) state.atlasStatus = ['warn', 'The result came back and is cached. The voxel grid changed while waiting, so it was not applied.'];
       else atlasFinished(false, job.meta);
     }
   } catch (e) {
     state.atlasJob = null;
     dropPartial();
     const lost = job.kind === 'qrng'
-      ? '本地服务重启了，这次运行中断了。任务号已经存下，再点一次「开始运行」会接着等，不会重新提交。'
-      : '本地服务重启了，这次提交中断了。已经提交的分块留着任务号，再点一次「提交到 Atlas」会接着等，不会重复提交。';
+      ? 'The local service restarted and this run was interrupted. The job id is saved; Run on Atlas again keeps waiting without resubmitting.'
+      : 'The local service restarted and this submission was interrupted. Submitted tiles keep their job ids; Submit to Atlas again keeps waiting without resubmitting.';
     state.atlasStatus = ['err', e.restarted || e.status === 404 ? lost : e.message];
   }
   render();
   refreshJobs();
 }
 
-const formatWait = (seconds) => (seconds < 90 ? `${Math.round(seconds)} 秒` : `${(seconds / 60).toFixed(1)} 分钟`);
+const formatWait = (seconds) => (seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`);
 
-// 分块一块一块算完，预览跟着一块一块变：没算完的块先显示原样
+// Tiles finish one by one and the preview changes with them: unfinished tiles show as they were
 async function showPartial(jobId) {
   try {
     const { data, meta } = await getGrid(`/api/process/${jobId}/preview`);
@@ -1179,11 +1179,11 @@ async function showPartial(jobId) {
     state.proc = state.report = state.frame = null;
     state.partial = true;
     viewer.clear('result');
-    // 一层一层往上算的：用扫描视图，扫描面走到已经连续算完的那一层。别的切法照旧一块一块显示
+    // computed layer by layer upwards: use the scan view, with the scan plane at the last layer finished without a gap. Other tilings still show tile by tile
     state.view = meta.frontier == null ? 'processed' : 'scan';
     paintProcessed();
     if (meta.frontier != null) scanTo(meta.frontier, 2);
-  } catch (e) { /* 正好算完了，取不到也没关系 */ }
+  } catch (e) { /* it just finished; failing to fetch does not matter */ }
 }
 
 function dropPartial() {
@@ -1195,7 +1195,7 @@ function dropPartial() {
   }
 }
 
-// 现在显示的是不是「当前这组参数」的 Atlas 结果
+// Whether what is shown is the Atlas result for the current settings
 function atlasCurrent() {
   const p = state.proc;
   if (!p || p.mode !== 'atlas') return false;
@@ -1210,32 +1210,32 @@ function atlasCurrent() {
 
 function atlasFinished(cached, meta) {
   state.partial = false;
-  const jobs = meta.tiles && meta.tiles.jobs > 1 ? `${meta.tiles.jobs} 个分块，` : '';
-  const reused = meta.tiles && meta.tiles.cached ? `其中 ${meta.tiles.cached} 个读的缓存，` : '';
-  state.atlasStatus = ['ok', cached ? '已读取缓存的结果，没有重新提交。'
-    : `完成：${jobs}${reused}用时 ${formatWait(meta.seconds)}。`];
+  const jobs = meta.tiles && meta.tiles.jobs > 1 ? `${meta.tiles.jobs} tiles, ` : '';
+  const reused = meta.tiles && meta.tiles.cached ? `${meta.tiles.cached} of them from the cache, ` : '';
+  state.atlasStatus = ['ok', cached ? 'Read the cached result; nothing was submitted.'
+    : `Done: ${jobs}${reused}in ${formatWait(meta.seconds)}.`];
   state.adopt = true;
-  // 刚看着它一层层算完的：留在扫描视图，让扫描面走到顶；其他情况直接看结果
+  // just watched it finish layer by layer: stay in the scan view and let the scan plane run to the top; otherwise go straight to the result
   const watched = !cached && state.view === 'scan' && state.grid;
   state.view = watched ? 'scan' : 'result';
   if (watched) scanTo(state.grid.n, 2);
   invalidate(STAGE.process);
 }
 
-// ── 扫描 ────────────────────────────────────────────────────────────────
-// 一个水平面从下往上走，它下面画量子结果，上面画原来的体素。按层分块提交 Atlas 时，这个面跟着
-// 真实的进度走（服务端报告已经连续算完到第几层）；有了结果以后可以重放，也可以拖着它上下看。
+// ── Scan ────────────────────────────────────────────────────────────────
+// A horizontal plane moves from bottom to top, with the quantum result drawn below it and the original voxels above. When layers are submitted to Atlas, the plane follows
+// the real progress (the server reports the last layer finished without a gap); once there is a result it can be replayed or dragged up and down.
 
-const SCAN_SECONDS = 10;                               // 从底到顶放一遍的时间
+const SCAN_SECONDS = 10;                               // time to play once from bottom to top
 const scan = { z: 0, goal: 0, speed: 0, last: 0, frame: null, timer: null };
 
-// 下一步：平时跟着屏幕刷新走；页面没在画的时候（比如切到了后台）屏幕刷新不来，就靠定时器接着走
+// Next step: normally follows the screen refresh; when the page is not being drawn (in the background, say) no refresh comes, so a timer carries on
 function scanNext() {
   scan.frame = requestAnimationFrame(scanStep);
   scan.timer = setTimeout(() => scanStep(performance.now()), 300);
 }
 
-// 让扫描面在 seconds 秒里走到 goal 层
+// Move the scan plane to layer goal over seconds seconds
 function scanTo(goal, seconds) {
   const n = state.grid.n;
   scan.goal = Math.min(Math.max(goal, 0), n);
@@ -1250,7 +1250,7 @@ function scanTo(goal, seconds) {
 function scanStep(now) {
   stopScan(false);
   if (!state.grid) return;
-  const step = scan.speed * Math.min((now - scan.last) / 1000, 1);   // 画面卡了也按真实时间走
+  const step = scan.speed * Math.min((now - scan.last) / 1000, 1);   // real time is kept even when frames drop
   scan.last = now;
   const left = scan.goal - scan.z;
   scan.z = Math.abs(left) <= step ? scan.goal : scan.z + Math.sign(left) * step;
@@ -1262,7 +1262,7 @@ function stopScan(here = true) {
   if (scan.frame !== null) cancelAnimationFrame(scan.frame);
   clearTimeout(scan.timer);
   scan.frame = null;
-  if (here) scan.goal = scan.z;                        // 停在现在的位置；false 只是取消已经排好的下一步
+  if (here) scan.goal = scan.z;                        // stop where it is; false only cancels the next step already scheduled
 }
 
 function playScan(fromBottom) {
@@ -1277,50 +1277,50 @@ function renderScan() {
   viewer.setScan(on ? scan.z : null);
   if (!on) return;
   const n = state.grid.n;
-  const live = !!state.atlasJob;                       // 跟着 Atlas 的进度走的时候不能自己拖
+  const live = !!state.atlasJob;                       // it cannot be dragged while it follows Atlas progress
   const slider = $('scan-z');
   slider.max = n;
   slider.value = Math.round(scan.z);
   slider.disabled = live;
   paintSlider(slider);
-  $('scan-out').textContent = `${Math.round(scan.z)} / ${n} 层`;
-  $('scan-play').textContent = scan.frame !== null && !live ? '暂停' : scan.z >= n ? '重放' : '播放';
+  $('scan-out').textContent = `Layer ${Math.round(scan.z)} / ${n}`;
+  $('scan-play').textContent = scan.frame !== null && !live ? 'Pause' : scan.z >= n ? 'Replay' : 'Play';
   $('scan-play').disabled = live;
 }
 
-// ── Atlas 任务列表 ─────────────────────────────────────────────────────────
-// 账户里的任务，新的在前；本应用提交的标上实验名和分块。这一栏只在 Atlas 模式下出现，
-// 用本地模拟调参时页面不会向 Atlas 发任何请求。出现并且展开时：有任务在跑 3 秒更新一次，
-// 否则 30 秒一次，页面不在前台时停下。
+// ── Atlas job list ─────────────────────────────────────────────────────────
+// The account's jobs, newest first; those this app submitted carry the experiment name and tile. The strip appears only in Atlas mode,
+// and while tuning with the local emulation the page sends Atlas nothing. When shown and open: with jobs running it updates every 3 seconds,
+// otherwise every 30, and it stops while the page is in the background.
 
 const JOB_STATE = {
-  queued: ['', '排队中'], pending: ['', '排队中'],
-  processing: ['info', '运行中'], running: ['info', '运行中'],
-  completed: ['ok', '已完成'], succeeded: ['ok', '已完成'], success: ['ok', '已完成'],
-  failed: ['err', '失败'], cancelled: ['warn', '已取消'], canceled: ['warn', '已取消'],
+  queued: ['', 'Queued'], pending: ['', 'Queued'],
+  processing: ['info', 'Running'], running: ['info', 'Running'],
+  completed: ['ok', 'Completed'], succeeded: ['ok', 'Completed'], success: ['ok', 'Completed'],
+  failed: ['err', 'Failed'], cancelled: ['warn', 'Cancelled'], canceled: ['warn', 'Cancelled'],
 };
-const FILTER_LABEL = { active: '进行中', completed: '已完成', failed: '失败或取消' };
+const FILTER_LABEL = { active: 'active', completed: 'completed', failed: 'failed or cancelled' };
 const DAY = 864e5;
 const JOBS_STEP = 50;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const jobs = {
   open: false,
-  pref: null,           // 用户自己点过展开或收起（'open' / 'closed'）
-  byId: new Map(),      // 任务号 → 服务端给的那一行
-  rows: new Map(),      // 任务号 → 页面上的那一行
-  cursor: null,         // 更早的任务从哪里接着取
+  pref: null,           // the user opened or collapsed it themselves ('open' / 'closed')
+  byId: new Map(),      // job id → the row the server gave
+  rows: new Map(),      // job id → the row on the page
+  cursor: null,         // where to continue fetching older jobs
   loaded: false,
   shown: JOBS_STEP,
   filter: 'all',
   expanded: new Set(),
-  details: new Map(),   // 展开时另外查到的失败原因
+  details: new Map(),   // reasons for failure looked up when a row is opened
   busy: false,
   error: null,
   updated: null,
-  fetched: 0,           // 上一次向 Atlas 要数据的时刻
+  fetched: 0,           // when Atlas was last asked for data
   timer: null,
-  epoch: 0,             // 换 key 之后加一，丢掉还在路上的旧响应
+  epoch: 0,             // raised by one after the key changes, to drop old responses still on their way
 };
 
 function jobGroup(status) {
@@ -1337,7 +1337,7 @@ const jobsActive = () => !!state.atlasJob
 const jobPage = (limit, cursor) =>
   getJSON(`/api/atlas/jobs?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
 
-// 第一次一页取 200 个；这一页全在 24 小时以内就接着取，最多三页，「过去 24 小时」的数才准
+// The first page fetches 200; while a page lies wholly within 24 hours the next is fetched, three at most, so the Past 24 Hours count is right
 async function loadJobs(epoch) {
   let cursor = null;
   for (let pages = 0; pages < 3; pages++) {
@@ -1352,7 +1352,7 @@ async function loadJobs(epoch) {
   jobs.loaded = true;
 }
 
-// 回到前台、切回 Atlas 模式时：离上次更新不够久就只把定时器续上，不马上再问一次
+// On returning to the foreground or to Atlas mode: if the last update is recent, only the timer resumes, without asking again at once
 function resumeJobs() {
   clearTimeout(jobs.timer);
   const wait = (jobsActive() ? 3000 : 30000) - (Date.now() - jobs.fetched);
@@ -1377,7 +1377,7 @@ async function refreshJobs() {
       const page = await jobPage(JOBS_STEP);
       if (epoch === jobs.epoch) {
         if (page.jobs.length && jobs.byId.size && !page.jobs.some((j) => jobs.byId.has(j.job_id))) {
-          jobs.byId.clear();                           // 离开太久，新任务和已有的接不上了：重新载入
+          jobs.byId.clear();                           // away too long for new jobs to join up with the ones held: reload
           await loadJobs(epoch);
         } else {
           for (const job of page.jobs) jobs.byId.set(job.job_id, job);
@@ -1430,14 +1430,14 @@ async function moreJobs() {
     jobs.busy = false;
   }
   renderJobs();
-  refreshJobs();                                       // 取更早的任务时可能错过了一次定时更新
+  refreshJobs();                                       // a timed update may have been missed while fetching older jobs
 }
 
 function setJobsOpen(open, byUser) {
   jobs.open = open;
   if (byUser) {
     jobs.pref = open ? 'open' : 'closed';
-    try { localStorage.setItem('quantum-sculpting-jobs', jobs.pref); } catch (e) { /* 存不了就下次用默认的 */ }
+    try { localStorage.setItem('quantum-sculpting-jobs', jobs.pref); } catch (e) { /* if it cannot be saved, the default is used next time */ }
   }
   $('jobs-body').hidden = !open;
   $('jobs-toggle').setAttribute('aria-expanded', String(open));
@@ -1445,7 +1445,7 @@ function setJobsOpen(open, byUser) {
   refreshJobs();
 }
 
-// 提交任务或存好 key 之后把列表展开，除非用户自己收起过
+// Open the list after submitting a job or saving a key, unless the user collapsed it themselves
 function revealJobs() {
   if (!jobs.open && jobs.pref !== 'closed') setJobsOpen(true, false);
   else refreshJobs();
@@ -1459,11 +1459,11 @@ async function toggleJob(id) {
   jobs.expanded.add(id);
   renderJobs();
   const job = jobs.byId.get(id);
-  if (!job || jobGroup(job.status) === 'completed') return;   // 完成的任务再查一次会把整个结果下载下来
+  if (!job || jobGroup(job.status) === 'completed') return;   // querying a finished job again would download its whole result
   try {
     jobs.details.set(id, await getJSON(`/api/atlas/jobs/${id}`));
   } catch (e) {
-    jobs.details.set(id, { note: `查不到更多信息：${e.message}` });
+    jobs.details.set(id, { note: `No more information available: ${e.message}` });
   }
   renderJobs();
 }
@@ -1471,10 +1471,10 @@ async function toggleJob(id) {
 function ago(iso, now) {
   const s = (now - Date.parse(iso)) / 1000;
   if (Number.isNaN(s)) return '';
-  if (s < 60) return `${Math.max(0, Math.floor(s))} 秒前`;
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  return `${Math.floor(s / 86400)} 天前`;
+  if (s < 60) return `${Math.max(0, Math.floor(s))} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
 }
 
 function clock(iso) {
@@ -1498,7 +1498,7 @@ function makeJobRow(job) {
   }
   const open = element('button', 'jobs-open');
   open.type = 'button';
-  open.setAttribute('aria-label', '任务详情');
+  open.setAttribute('aria-label', 'Job details');
   cell.no = element('span', 'mono muted');
   cell.n.append(open, cell.no);
   cell.engine.classList.add('mono');
@@ -1508,7 +1508,7 @@ function makeJobRow(job) {
   const detail = element('dl', 'stats jobs-detail');
   item.append(row, detail);
   row.addEventListener('click', () => {
-    if (!String(getSelection())) toggleJob(job.job_id);   // 在行里选文字不算点击
+    if (!String(getSelection())) toggleJob(job.job_id);   // selecting text in a row is not a click
   });
   return { item, row, cell, open, detail, status: null, source: null, detailKey: null };
 }
@@ -1525,23 +1525,23 @@ function paintJobRow(view, job, index, now) {
   if (view.source !== source) {
     view.source = source;
     cell.source.replaceChildren(...(local
-      ? [element('span', '', local.run || '本应用'),
-        ...(local.tile ? [element('span', 'muted', `块 ${local.tile.join(',')}`)] : [])]
-      : [element('span', 'muted', job.mine === false ? '组织里的其他成员' : '个人账户')]));
+      ? [element('span', '', local.run || 'This app'),
+        ...(local.tile ? [element('span', 'muted', `tile ${local.tile.join(',')}`)] : [])]
+      : [element('span', 'muted', job.mine === false ? 'Another member of the organisation' : 'Personal account')]));
   }
 
   if (view.status !== job.status) {
-    const [dot, label] = JOB_STATE[job.status] || ['', job.status || '未知'];
+    const [dot, label] = JOB_STATE[job.status] || ['', job.status || 'Unknown'];
     const parts = [element('span', `dot ${dot}`), element('span', '', label)];
     if (jobGroup(job.status) === 'active') {
-      // Atlas 不报百分比，这一小条只表示走到了哪个阶段
+      // Atlas reports no percentage; this small bar only shows which stage has been reached
       const bar = element('span', `progress${dot === 'info' ? ' busy' : ''}`);
       bar.append(element('span'));
       bar.firstChild.style.width = dot === 'info' ? '60%' : '15%';
       parts.push(bar);
     }
     cell.status.replaceChildren(...parts);
-    if (view.status !== null) {                        // 状态变了，闪一下
+    if (view.status !== null) {                        // the state changed: flash once
       view.row.classList.remove('changed');
       void view.row.offsetWidth;
       view.row.classList.add('changed');
@@ -1559,18 +1559,18 @@ function paintJobRow(view, job, index, now) {
 function paintJobDetail(view, job) {
   const extra = jobs.details.get(job.job_id) || {};
   const key = JSON.stringify([job, extra]);
-  if (view.detailKey === key) return;                  // 没变就不重画，选中的文字不会丢
+  if (view.detailKey === key) return;                  // unchanged, so not redrawn and selected text is not lost
   view.detailKey = key;
 
   const id = document.createDocumentFragment();
-  const copy = element('button', '', '复制');
+  const copy = element('button', '', 'Copy');
   copy.type = 'button';
   copy.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(job.job_id);
-      toast('已复制任务号。', 'ok');
+      toast('Job id copied.', 'ok');
     } catch (e) {
-      toast('复制不了，手动选中任务号再复制。');
+      toast('Could not copy. Select the job id and copy it by hand.');
     }
   });
   id.append(job.job_id, copy);
@@ -1581,23 +1581,23 @@ function paintJobDetail(view, job) {
   const took = (Date.parse(job.updated_at) - Date.parse(job.created_at)) / 1000;
   const progress = job.progress || (ended ? null : extra.progress);
   renderStats(view.detail, [
-    ['任务号', id],
-    ['提交时间', clock(job.created_at)],
-    [ended ? '结束时间' : '最后更新', clock(job.updated_at)],
-    ...(ended && took >= 0 ? [['在 Atlas 上用时', formatWait(took)]] : []),
-    ['来源', local ? '本应用提交' : job.mine === false ? '组织里其他成员提交的' : '个人账户，不是从这个项目文件夹提交的'],
-    ...(local && local.run ? [['实验名', local.run]] : []),
-    ...(local && local.shape ? [['分块', local.shape.join('×') + (local.tile ? `，位置 ${local.tile.join(', ')}` : '')]] : []),
-    ...(p ? [['参数', [`strength ${p.strength}`, `reach ${p.reach}`, `style ${p.style}`,
+    ['Job ID', id],
+    ['Submitted', clock(job.created_at)],
+    [ended ? 'Ended' : 'Last update', clock(job.updated_at)],
+    ...(ended && took >= 0 ? [['Time on Atlas', formatWait(took)]] : []),
+    ['Source', local ? 'Submitted by this app' : job.mine === false ? 'Submitted by another member of the organisation' : 'Personal account, not submitted from this project folder'],
+    ...(local && local.run ? [['Experiment name', local.run]] : []),
+    ...(local && local.shape ? [['Tile', local.shape.join('×') + (local.tile ? `, position ${local.tile.join(', ')}` : '')]] : []),
+    ...(p ? [['Parameters', [`strength ${p.strength}`, `reach ${p.reach}`, `style ${p.style}`,
       ...(p.axes ? [`axes ${p.axes.map((a) => 'XYZ'[a]).join('')}`] : []),
       ...(p.shots ? [`shots ${fmt(p.shots)}`] : [])].join(' · ')]] : []),
-    ...(progress ? [['进度', progress]] : []),
-    ...(extra.error ? [['失败原因', extra.error]] : []),
-    ...(extra.note ? [['详情', extra.note]] : []),
+    ...(progress ? [['Progress', progress]] : []),
+    ...(extra.error ? [['Reason for failure', extra.error]] : []),
+    ...(extra.note ? [['Details', extra.note]] : []),
   ]);
 }
 
-// animate：数据更新时让各行滑到新位置，新来的行从上面淡入
+// animate: when data updates, rows slide to their new places and new rows fade in from above
 function renderJobs(animate = false) {
   const hasKey = !!(state.key && state.key.set);
   const now = Date.now();
@@ -1635,7 +1635,7 @@ function renderJobs(animate = false) {
     for (const id of keep) {
       const { item } = jobs.rows.get(id);
       const top = item.getBoundingClientRect().top;
-      if (top > frame.bottom + 200) break;             // 看不见的行不用动
+      if (top > frame.bottom + 200) break;             // rows out of sight need not move
       if (!before.has(id)) {
         item.animate([{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }],
           { duration: 500, easing: 'ease-out' });
@@ -1650,38 +1650,38 @@ function renderJobs(animate = false) {
   const day = all.filter((j) => now - Date.parse(j.created_at) < DAY);
   const active = all.filter((j) => jobGroup(j.status) === 'active').length;
   const failed = day.filter((j) => (JOB_STATE[j.status] || [])[0] === 'err').length;
-  // 载入的全在 24 小时以内、后面还有没载入的：实际数量只会更多
+  // everything loaded lies within 24 hours and more is not yet loaded: the real number can only be higher
   const atLeast = jobs.cursor && day.length === all.length ? '+' : '';
   $('jobs-summary').textContent = !ready ? '' : [
-    `过去 24 小时 ${fmt(day.length)}${atLeast} 个任务`,
-    ...(active ? [`${active} 个进行中`] : []),
-    ...(failed ? [`${failed} 个失败`] : []),
+    `${fmt(day.length)}${atLeast} jobs in the past 24 hours`,
+    ...(active ? [`${active} active`] : []),
+    ...(failed ? [`${failed} failed`] : []),
   ].join(' · ');
 
-  const empty = !hasKey ? '设置 Atlas API key 后，这里会列出账户里的任务。点右上角的「设置 API key」。'
-    : !jobs.loaded ? (jobs.error ? '读不到任务列表。' : '正在读取…')
-      : all.length === 0 ? '账户里还没有任务。提交一次 Atlas 处理后会出现在这里。'
-        : matching.length === 0 ? `最近 ${fmt(all.length)} 个任务里没有${FILTER_LABEL[jobs.filter]}的。` : '';
+  const empty = !hasKey ? 'Once an Atlas API key is set, the account\'s jobs are listed here. Use Set API Key at the top right.'
+    : !jobs.loaded ? (jobs.error ? 'Cannot read the job list.' : 'Reading…')
+      : all.length === 0 ? 'The account has no jobs yet. They appear here after one Atlas submission.'
+        : matching.length === 0 ? `None of the latest ${fmt(all.length)} jobs is ${FILTER_LABEL[jobs.filter]}.` : '';
   $('jobs-empty').hidden = !empty;
   $('jobs-empty').textContent = empty;
   $('jobs-foot').hidden = !ready || matching.length === 0;
   $('jobs-more').hidden = !(matching.length > jobs.shown || jobs.cursor);
-  $('jobs-count').textContent = `显示 ${fmt(shown.length)} / ${fmt(matching.length)} 个`
-    + (jobs.cursor ? '，更早的还没有载入。' : '。');
+  $('jobs-count').textContent = `Showing ${fmt(shown.length)} / ${fmt(matching.length)}`
+    + (jobs.cursor ? '; older ones are not loaded yet.' : '.');
   setStatusLine('jobs-status', !hasKey ? null : jobs.error ? ['err', jobs.error]
-    : !jobs.updated ? null : jobsActive() ? ['info', '有任务在运行，每 3 秒更新']
-      : ['', `${jobs.updated.toLocaleTimeString('zh-CN', { hour12: false })} 更新`]);
+    : !jobs.updated ? null : jobsActive() ? ['info', 'Jobs are running; updating every 3 seconds']
+      : ['', `Updated ${jobs.updated.toLocaleTimeString('en-GB', { hour12: false })}`]);
   $('jobs-refresh').disabled = !hasKey;
 }
 
-// 任务栏右边的进度条：这次提交算完了几块
+// The progress bar at the right of the job strip: how many tiles of this submission are done
 function renderRun() {
   const run = state.atlasJob ? state.run : null;
   $('jobs-run').hidden = !run;
   if (!run) return;
   const bar = $('jobs-run-bar');
   const tiled = run.tiles_total > 1;
-  $('jobs-run-text').textContent = tiled ? `${run.run} · 分块 ${run.tiles_done} / ${run.tiles_total}`
+  $('jobs-run-text').textContent = tiled ? `${run.run} · tile ${run.tiles_done} / ${run.tiles_total}`
     : `${run.run} · ${ATLAS_STATE[run.atlas_status] || run.atlas_status}`;
   bar.classList.toggle('indeterminate', !tiled);
   bar.firstElementChild.style.width = tiled ? `${run.tiles_done / run.tiles_total * 100}%` : '';
@@ -1698,12 +1698,12 @@ function renderKey() {
   const k = state.key;
   if (!k) return;
   $('key-dot').className = k.set ? 'dot ok' : 'dot';
-  $('key-label').textContent = k.set ? 'Atlas key 已设置' : '设置 API key';
-  const saved = k.source === 'env' ? '正在使用环境变量 MOTH_API_KEY。'
-    : `已保存${k.hint ? `，结尾是 ${k.hint}` : ''}。`;
-  setStatusLine('key-status', keyMessage || (k.set ? ['ok', saved] : ['', '还没有设置。']));
+  $('key-label').textContent = k.set ? 'Atlas Key Set' : 'Set API Key';
+  const saved = k.source === 'env' ? 'Using the environment variable MOTH_API_KEY.'
+    : `Saved${k.hint ? `, ending in ${k.hint}` : ''}.`;
+  setStatusLine('key-status', keyMessage || (k.set ? ['ok', saved] : ['', 'Not set yet.']));
   $('key-base-note').hidden = k.official;
-  $('key-base-note').textContent = `当前连接的是测试地址 ${k.base}，不是 Atlas 正式服务。`;
+  $('key-base-note').textContent = `Connected to the test address ${k.base}, not the real Atlas service.`;
   $('key-clear').disabled = k.source !== 'saved';
   $('key-test').disabled = !k.set;
 }
@@ -1720,7 +1720,7 @@ async function keyAction(run, done) {
     const result = await run();
     if (result && 'set' in result) {
       state.key = result;
-      resetJobs();                                     // 换了 key 就是换了账户
+      resetJobs();                                     // a new key means a new account
       if (result.set) revealJobs();
     }
     keyMessage = done ? ['ok', done] : null;
@@ -1731,7 +1731,7 @@ async function keyAction(run, done) {
   render();
 }
 
-// ── 切片 ────────────────────────────────────────────────────────────────
+// ── Slice ───────────────────────────────────────────────────────────────
 
 function sliceSource() {
   if (state.slicePref === 'processed' && state.procData) return { data: state.procData, processed: true };
@@ -1768,7 +1768,7 @@ function drawSlice() {
   if (!source) return;
 
   const n = state.grid.n, n2 = n * n, data = source.data;
-  // (u, v) 是画面上的横、纵格子，v 朝上
+  // (u, v) are the horizontal and vertical cells on screen, v pointing up
   const at = axis === 2 ? (u, v) => data[u * n2 + v * n + index]
     : axis === 1 ? (u, v) => data[u * n2 + index * n + v]
     : (u, v) => data[index * n2 + u * n + v];
@@ -1788,7 +1788,7 @@ function drawSlice() {
   ctx.drawImage(small, 0, 0, size, size);
 
   if (!source.processed) return;
-  // 阈值边界：相邻两格一个在阈值上、一个在阈值下，就在它们之间画一段线
+  // Level boundary: where one of two neighbouring cells is above the level and one below, draw a segment between them
   const cell = size / n, lv = level();
   const solid = (u, v) => u >= 0 && v >= 0 && u < n && v < n && at(u, v) >= lv;
   ctx.strokeStyle = cssVar('--blue-700');
@@ -1807,24 +1807,24 @@ function drawSlice() {
   ctx.stroke();
 }
 
-// ── 把状态画到页面上 ───────────────────────────────────────────────────────
+// ── Drawing state onto the page ───────────────────────────────────────────
 
-const yesNo = (ok) => (ok ? '是' : '否');
+const yesNo = (ok) => (ok ? 'Yes' : 'No');
 
-// 这段历史用的随机数是哪来的，照实说：模拟器出的是伪随机数
+// State plainly where this history's random numbers came from: the emulator gives pseudo-random numbers
 function qrngRows(p) {
   const q = p.qrng;
   const chip = (q.device || p.params.device) === 'qpu';
-  const where = chip ? `IBM 量子芯片${q.backend ? ` ${q.backend}` : ''}` : 'Atlas 的模拟器，是伪随机数';
-  const spent = chip && q.qpu_seconds != null ? `，占用 ${q.qpu_seconds} 秒` : '';
+  const where = chip ? `IBM quantum chip${q.backend ? ` ${q.backend}` : ''}` : 'the Atlas emulator, pseudo-random';
+  const spent = chip && q.qpu_seconds != null ? `, ${q.qpu_seconds} s of chip time` : '';
   return [
-    ['随机数', `${where}${spent}`, chip ? (q.accounted === false ? 'warn' : 'ok') : 'warn'],
-    ...(q.grade ? [['引擎的评级', q.grade + (q.h_bit != null ? `，每比特的熵 ${q.h_bit.toFixed(2)}` : '')]] : []),
-    ['随机字节', (q.stretched
-      ? `取回 ${fmt(q.bytes)} 个，第 ${q.dry_turn} 回合用完，之后是用它们展开出来的`
-      : `取回 ${fmt(q.bytes)} 个，用了 ${fmt(q.used)} 个`) + (q.reused ? '（同一池重算）' : '')],
-    ...(q.bell ? [['Bell 检验', `S = ${q.bell.s.toFixed(2)}${q.bell.sigma != null ? ` ± ${q.bell.sigma.toFixed(2)}` : ''}，`
-      + `${q.bell.violates ? '超过' : '没有超过'}经典上限 2`]] : []),
+    ['Random numbers', `${where}${spent}`, chip ? (q.accounted === false ? 'warn' : 'ok') : 'warn'],
+    ...(q.grade ? [['Engine grade', q.grade + (q.h_bit != null ? `, entropy per bit ${q.h_bit.toFixed(2)}` : '')]] : []),
+    ['Random bytes', (q.stretched
+      ? `${fmt(q.bytes)} fetched, used up at turn ${q.dry_turn}, then expanded from them`
+      : `${fmt(q.bytes)} fetched, ${fmt(q.used)} used`) + (q.reused ? ' (recomputed from the same pool)' : '')],
+    ...(q.bell ? [['Bell test', `S = ${q.bell.s.toFixed(2)}${q.bell.sigma != null ? ` ± ${q.bell.sigma.toFixed(2)}` : ''}, `
+      + `${q.bell.violates ? 'above' : 'not above'} the classical bound of 2`]] : []),
   ];
 }
 const dims = (extents) => extents.join(' × ');
@@ -1836,30 +1836,30 @@ function available(view) {
 }
 
 function currentView() {
-  // 想看的视图还没有数据时，退回到它前面最近的一个有数据的视图
+  // when the wanted view has no data yet, fall back to the nearest earlier view that has
   for (let i = VIEWS.indexOf(state.view); i >= 0; i--) if (available(VIEWS[i])) return VIEWS[i];
   return VIEWS.find(available) || null;
 }
 
 function footText(view) {
   const { model: m, grid: g, report: r } = state;
-  if (view === 'model') return `${m.name} · ${fmt(m.faces)} 个面 · ${dims(m.extents)}`;
-  if (view === 'voxels') return `${g.n}³ 网格 · ${fmt(g.solid)} 个实体格子`;
+  if (view === 'model') return `${m.name} · ${fmt(m.faces)} faces · ${dims(m.extents)}`;
+  if (view === 'voxels') return `${g.n}³ grid · ${fmt(g.solid)} solid cells`;
   if (view === 'processed' && state.frame) {
     const r = state.frame.record;
     const alive = r ? r.size.filter((s) => s > 0).length : state.proc.nations.k;
-    if (!r || !state.frame.turn) return `建国：${alive} 个国家 · ${fmt(state.procCount)} 个体素`;
+    if (!r || !state.frame.turn) return `Founding: ${alive} nations · ${fmt(state.procCount)} voxels`;
     const did = (what) => r.action.filter((a) => a === what).length;
-    return `还有 ${alive} 国 · ${fmt(state.procCount)} 个体素 · 进攻 ${did('attack')} · 筑墙 ${did('fortify')}`
-      + ` · 生长 ${did('grow')} · 逃离 ${did('flee')} · 萎缩 ${did('wither')}`;
+    return `${alive} nations left · ${fmt(state.procCount)} voxels · attack ${did('attack')} · fortify ${did('fortify')}`
+      + ` · grow ${did('grow')} · flee ${did('flee')} · wither ${did('wither')}`;
   }
-  if (view === 'processed') return `阈值 ${level().toFixed(2)} · ${fmt(state.procCount)} 个格子在阈值以上`;
-  if (view === 'result') return `${fmt(r.faces)} 个面 · ${r.parts} 块 · ${dims(r.extents)} mm`;
+  if (view === 'processed') return `Level ${level().toFixed(2)} · ${fmt(state.procCount)} cells above the level`;
+  if (view === 'result') return `${fmt(r.faces)} faces · ${r.parts} pieces · ${dims(r.extents)} mm`;
   if (view === 'scan') {
-    if (state.atlasJob && state.run.kind !== 'qrng') return 'Atlas 正在一层一层往上算，扫描面以下是已经算完的';
+    if (state.atlasJob && state.run.kind !== 'qrng') return 'Atlas is computing layer by layer upwards; below the scan plane is done';
     const t = state.proc && state.proc.tiles;
-    return '扫描面以下是量子结果，以上是原来的体素'
-      + (t && t.mode === 'layers' && t.jobs > 1 ? ' · 这个结果就是这样从下往上一层层算出来的' : '');
+    return 'Below the scan plane is the quantum result, above it the original voxels'
+      + (t && t.mode === 'layers' && t.jobs > 1 ? ' · this result was computed just like this, layer by layer from the bottom' : '');
   }
   return '';
 }
@@ -1869,29 +1869,29 @@ function render() {
   const mode = segValue('mode-seg');
 
   renderStats('model-stats', m ? [
-    ['名称', m.name],
-    ['面数', fmt(m.faces)],
-    ['尺寸', dims(m.extents)],
-    ['封闭', yesNo(m.watertight), m.watertight ? 'ok' : 'warn'],
+    ['Name', m.name],
+    ['Faces', fmt(m.faces)],
+    ['Size', dims(m.extents)],
+    ['Watertight', yesNo(m.watertight), m.watertight ? 'ok' : 'warn'],
   ] : []);
   $('values-help').textContent = VALUES_HELP[$('values-select').value];
   $('lying-hint').hidden = !(m && m.lying);
   if (m && m.lying) {
-    $('lying-hint').textContent = `这个模型最长的方向是 ${m.lying}，现在是横着的。如果它应该竖着，把上面改成 +${m.lying} 或 −${m.lying}。`;
+    $('lying-hint').textContent = `This model's longest direction is ${m.lying}, so it is lying on its side. If it should stand, change the axis above to +${m.lying} or −${m.lying}.`;
   }
 
   const tiles = g ? g.tiles[segValue('tiling-seg')] : null;
   const tileText = tiles ? tiles.shape.join('×') : '';
   renderStats('grid-stats', g ? [
-    ['实体格子', `${fmt(g.solid)} / ${fmt(g.total)}`],
-    ['每格边长', `${g.voxel_size} 模型单位`],
-    ['Atlas 任务数', tiles.total > 1 ? `${tiles.jobs}（分块 ${tileText}）` : '1（不用分块）'],
+    ['Solid cells', `${fmt(g.solid)} / ${fmt(g.total)}`],
+    ['Cell size', `${g.voxel_size} model units`],
+    ['Atlas jobs', tiles.total > 1 ? `${tiles.jobs} (tiles of ${tileText})` : '1 (no tiling)'],
   ] : []);
   $('tiling-field').hidden = mode === 'gaussian' || mode === 'nations' || !tiles || tiles.total === 1;
   if (tiles) {
     $('tiling-help').textContent = segValue('tiling-seg') === 'cube'
-      ? `切成 ${tileText} 的块，三个方向都参与模糊，最接近整块计算。有东西的块共 ${tiles.jobs} 个，每个是一次 Atlas 任务。`
-      : `每 ${tiles.shape[2]} 层一块（${tileText}），从下往上一块一块算，共 ${tiles.jobs} 个 Atlas 任务。水平方向完整，竖直方向只在这几层之间模糊。`;
+      ? `Cut into tiles of ${tileText}; all three directions take part in the blur, closest to computing the whole grid. ${tiles.jobs} tiles hold something, each one Atlas job.`
+      : `One tile per ${tiles.shape[2]} layers (${tileText}), computed tile by tile from the bottom, ${tiles.jobs} Atlas jobs in all. Horizontal directions are whole; the vertical blur only happens within those layers.`;
   }
 
   $('gaussian-params').hidden = mode !== 'gaussian';
@@ -1900,7 +1900,7 @@ function render() {
   $('atlas-actions').hidden = mode !== 'atlas';
   $('mode-help').textContent = MODE_HELP[mode];
   const source = segValue('source-seg');
-  const viaAtlas = mode === 'nations' && source === 'qrng';     // 「演化」的随机数向 Atlas 取
+  const viaAtlas = mode === 'nations' && source === 'qrng';     // Evolve's random numbers come from Atlas
   $('source-help').textContent = SOURCE_HELP[source];
   $('device-field').hidden = source !== 'qrng';
   $('device-help').textContent = DEVICE_HELP[segValue('device-seg')];
@@ -1908,22 +1908,22 @@ function render() {
   setStatusLine('qrng-status', viaAtlas ? state.atlasStatus : null);
   $('atlas-jobs-note').hidden = !(tiles && tiles.total > 1);
   if (tiles && tiles.total > 1) {
-    $('atlas-jobs-note').textContent = `会提交 ${tiles.jobs} 个任务，大约 ${formatWait(tiles.jobs * 4 + 10)}。`
-      + '已经算过的分块读缓存，中途失败再点一次只会补算剩下的。';
+    $('atlas-jobs-note').textContent = `${tiles.jobs} jobs will be submitted, taking about ${formatWait(tiles.jobs * 4 + 10)}. `
+      + 'Tiles already computed come from the cache; after a failure, clicking again only computes the rest.';
   }
   setStatusLine('atlas-status', state.atlasStatus);
-  renderStats('process-stats', state.partial ? [['当前结果', 'Atlas 计算中，逐块更新']] : p ? [
-    ['当前结果', MODE_LABEL[p.mode] + (p.cached ? '（缓存）' : '')],
-    ...(p.tiles && p.tiles.jobs > 1 ? [['分块', `${p.tiles.jobs} 个 ${p.tiles.shape.join('×')}`]] : []),
+  renderStats('process-stats', state.partial ? [['Current result', 'Atlas is computing, updating tile by tile']] : p ? [
+    ['Current result', MODE_LABEL[p.mode] + (p.cached ? ' (cached)' : '')],
+    ...(p.tiles && p.tiles.jobs > 1 ? [['Tiles', `${p.tiles.jobs} of ${p.tiles.shape.join('×')}`]] : []),
     ...(p.nations ? [
-      ['国家', `${p.nations.k} 个开始，前后 ${p.nations.total} 个，${p.nations.turns} 回合后还有 ${p.nations.alive} 个`],
-      ['独立 / 吞并 / 灭亡', `${p.nations.split} / ${p.nations.annexed} / ${p.nations.died}`],
-      ['逃离大陆 / 互相开战', `${p.nations.exiled} / ${p.nations.wars}`],
-      ['体素', `${fmt(p.nations.start)} → ${fmt(p.nations.end)}`],
+      ['Nations', `${p.nations.k} at the start, ${p.nations.total} in all, ${p.nations.alive} left after ${p.nations.turns} turns`],
+      ['Independent / annexed / died out', `${p.nations.split} / ${p.nations.annexed} / ${p.nations.died}`],
+      ['Left the continent / mutual wars', `${p.nations.exiled} / ${p.nations.wars}`],
+      ['Voxels', `${fmt(p.nations.start)} → ${fmt(p.nations.end)}`],
       ...(p.qrng ? qrngRows(p) : []),
-    ] : [['原始数值范围', `${p.min} – ${p.max}`]]),
-    ...(p.seconds != null ? [['用时', `${p.seconds} 秒`]] : []),
-    ...(p.job_id ? [['任务号', p.job_id]] : []),
+    ] : [['Raw value range', `${p.min} – ${p.max}`]]),
+    ...(p.seconds != null ? [['Time', `${p.seconds} s`]] : []),
+    ...(p.job_id ? [['Job ID', p.job_id]] : []),
   ] : []);
   const needAtlas = mode === 'atlas' && !!g && !atlasCurrent();
   $('atlas-stale-note').hidden = !(needAtlas && p && !state.atlasJob);
@@ -1932,14 +1932,14 @@ function render() {
 
   $('report-empty').hidden = !!r || !!state.meshError;
   renderStats('report-stats', r ? [
-    ['尺寸（mm）', dims(r.extents)],
-    ['封闭', yesNo(r.watertight), r.watertight ? 'ok' : 'warn'],
-    ...(r.watertight ? [['体积', `${r.volume_cm3} cm³`]] : []),
-    ['碎块', r.total_parts > r.parts ? `保留 ${r.parts}，共 ${fmt(r.total_parts)}` : String(r.parts),
+    ['Size (mm)', dims(r.extents)],
+    ['Watertight', yesNo(r.watertight), r.watertight ? 'ok' : 'warn'],
+    ...(r.watertight ? [['Volume', `${r.volume_cm3} cm³`]] : []),
+    ['Pieces', r.total_parts > r.parts ? `${r.parts} kept of ${fmt(r.total_parts)}` : String(r.parts),
       r.parts === 1 ? 'ok' : 'warn'],
-    ['面数', fmt(r.faces)],
-    ['量子网格一格', `${r.voxel_mm} mm`],
-    ...(r.refine > 1 ? [['细网格一格', `${r.fine_voxel_mm} mm`]] : []),
+    ['Faces', fmt(r.faces)],
+    ['Quantum-grid cell', `${r.voxel_mm} mm`],
+    ...(r.refine > 1 ? [['Fine-grid cell', `${r.fine_voxel_mm} mm`]] : []),
   ] : []);
   const method = segValue('method-seg');
   $('method-help').textContent = METHOD_HELP[method];
@@ -1947,15 +1947,15 @@ function render() {
   syncRefine();
   const fine = g ? g.n * Number($('refine-select').value) : 0;
   $('refine-help').textContent = g
-    ? `表面在 ${fine}³ 的网格上取。${fine >= 256 ? '这个大小每次调整要等几秒到十几秒。' : ''}` : '';
+    ? `The surface is taken on a ${fine}³ grid.${fine >= 256 ? ' At this size each adjustment takes several seconds to over ten.' : ''}` : '';
   const notes = [];
-  if (state.meshError) notes.push(state.meshError.replace(/。$/, '') + '。');
-  if (r && !r.watertight) notes.push('模型不封闭，切片前先用 Meshmixer 的 Inspector 或 Blender 的 3D Print Toolbox 修补。');
-  if (r && r.parts > 1) notes.push('有多块互不相连的碎块，悬空的小块打印时会掉下来。');
+  if (state.meshError) notes.push(state.meshError.replace(/\.$/, '') + '.');
+  if (r && !r.watertight) notes.push('The model is not watertight. Repair it with Inspector in Meshmixer or the 3D Print Toolbox in Blender before slicing.');
+  if (r && r.parts > 1) notes.push('There are several unconnected pieces; small floating ones will fall off in printing.');
   $('report-note').hidden = notes.length === 0;
   $('report-note').textContent = notes.join(' ');
 
-  // 一个界面只有一个主按钮：指向当前该做的那一步
+  // One primary button per screen: it points at the step to do now
   const primary = !m ? 'pick-file' : needAtlas ? 'submit-atlas' : needRun ? 'start-run' : r ? 'export' : null;
   for (const id of ['pick-file', 'submit-atlas', 'start-run', 'export']) {
     $(id).classList.toggle('btn-primary', id === primary);
@@ -1972,10 +1972,10 @@ function render() {
   }
   viewer.show(view);
   $('empty').hidden = !!m || loading;
-  $('stage-foot-text').textContent = loading ? '正在载入模型…' : view ? footText(view) : '';
+  $('stage-foot-text').textContent = loading ? 'Loading the model…' : view ? footText(view) : '';
   for (const id of ['pick-file', 'use-test-cup', 'model-select', 'up-select']) $(id).disabled = loading;
 
-  // 任务栏只在会向 Atlas 提交的时候出现：Atlas 模式、「演化」向 Atlas 取随机数、或有一次提交还在跑
+  // The job strip appears only when something would be submitted to Atlas: Atlas mode, Evolve taking random numbers from Atlas, or a submission still running
   const showJobs = mode === 'atlas' || viaAtlas || !!state.atlasJob;
   if ($('jobs').hidden === showJobs) {
     $('jobs').hidden = !showJobs;
@@ -1990,7 +1990,7 @@ function render() {
   drawSlice();
 }
 
-// ── 接线 ────────────────────────────────────────────────────────────────
+// ── Wiring ──────────────────────────────────────────────────────────────
 
 function bind() {
   $('pick-file').addEventListener('click', () => $('file-input').click());
@@ -2013,7 +2013,7 @@ function bind() {
   viewport.addEventListener('drop', (e) => {
     e.preventDefault();
     dragging(false);
-    if (loading) toast('上一个模型还在载入，等它好了再换。', 'info');
+    if (loading) toast('The previous model is still loading. Change it once that is done.', 'info');
     else uploadFile(e.dataTransfer.files[0]);
   });
 
@@ -2027,23 +2027,23 @@ function bind() {
     if (name) loadModel(() => postJSON('/api/model/open', { name, up: $('up-select').value }));
   });
 
-  // 演化要算一整段历史，滑块停下来稍久一点再算
+  // Evolve computes a whole history, so it waits a little longer after the slider stops
   const invalidateNations = () => {
     if (state.view !== 'result') state.view = 'processed';
     invalidate(STAGE.process, 400);
   };
   const processChanged = () => {
     if (segValue('mode-seg') === 'atlas') {
-      if (!state.atlasJob) state.atlasStatus = null;   // 参数变了，上一次提交的状态不再适用
+      if (!state.atlasJob) state.atlasStatus = null;   // settings changed, so the status of the last submission no longer applies
       render();
       return;
     }
     if (state.view !== 'result') state.view = 'processed';
-    render();                                          // 模式对应的控件、任务栏马上跟着变，不等算完
+    render();                                          // the mode's controls and the job strip change at once, without waiting for the computation
     invalidate(STAGE.process, 120);
   };
   bindSeg('mode-seg', () => {
-    if (!state.atlasJob) state.atlasStatus = null;     // 上一次提交的状态是另一种处理方式的
+    if (!state.atlasJob) state.atlasStatus = null;     // the status of the last submission belonged to another mode
     processChanged();
   });
   bindSeg('tiling-seg', processChanged);
@@ -2054,7 +2054,7 @@ function bind() {
   bindSeg('source-seg', () => {
     if (!state.atlasJob) state.atlasStatus = null;
     render();
-    invalidateNations();      // 本机：马上重算。Atlas：手上有一池字节就用它重算，没有就等「开始运行」
+    invalidateNations();      // local: recompute at once. Atlas: recompute from the pool in hand, or wait for Run on Atlas when there is none
   });
   bindSeg('device-seg', render);
   $('start-run').addEventListener('click', startRun);
@@ -2063,7 +2063,7 @@ function bind() {
     else playTurns();
     renderTurns();
   });
-  $('turn-t').addEventListener('input', (e) => {      // 拖着看：停下播放，直接跳到那一回合
+  $('turn-t').addEventListener('input', (e) => {      // dragging to look: stop playback and jump straight to that turn
     stopTurns();
     showTurn(Number(e.target.value));
   });
@@ -2074,7 +2074,7 @@ function bind() {
 
   bindSlider('level', 2, () => {
     if (state.view !== 'processed') state.view = 'result';
-    paintProcessed();                                  // 体素和切片直接在浏览器里更新
+    paintProcessed();                                  // voxels and slice update directly in the browser
     render();
     invalidate(STAGE.mesh, 120);
   });
@@ -2083,7 +2083,7 @@ function bind() {
   bindSeg('keep-seg', meshChanged);
   $('height-input').addEventListener('change', meshChanged);
   bindSeg('method-seg', (value) => {
-    // 推动表面的意义就在于细网格：第一次切过来时自动选一个细一些的
+    // the point of Push Surface is the fine grid: on first switching to it a finer factor is chosen automatically
     const n = state.grid ? state.grid.n : 32;
     if (value === 'advect' && $('refine-select').value === '1') {
       $('refine-select').value = String([4, 2, 1].find((k) => n * k <= 256));
@@ -2099,9 +2099,9 @@ function bind() {
     await idle();
     try {
       const r = await postJSON('/api/export', meshParams());
-      const link = element('a', '', '下载');
+      const link = element('a', '', 'Download');
       link.href = `/api/download/${encodeURIComponent(r.file)}`;
-      $('export-result').replaceChildren(`已保存到 ${r.folder}/${r.file}，同名 .json 里记着这次的全部参数。`, link);
+      $('export-result').replaceChildren(`Saved to ${r.folder}/${r.file}; a .json of the same name records every setting used. `, link);
       $('export-result').hidden = false;
     } catch (e) {
       if (!e.quiet) toast(e.message);
@@ -2111,7 +2111,7 @@ function bind() {
   bindSeg('view-seg', (value) => {
     state.view = value;
     render();
-    if (value === 'scan' && !state.atlasJob) playScan(true);   // 切过来就从底下放一遍
+    if (value === 'scan' && !state.atlasJob) playScan(true);   // on switching to it, play once from the bottom
   });
   $('scan-play').addEventListener('click', () => {
     if (scan.frame !== null) {
@@ -2121,7 +2121,7 @@ function bind() {
       playScan(scan.z >= state.grid.n);
     }
   });
-  $('scan-z').addEventListener('input', (e) => {      // 拖着看：停下播放，面跟着手走
+  $('scan-z').addEventListener('input', (e) => {      // dragging to look: stop playback and the plane follows the hand
     stopScan();
     scan.z = scan.goal = Number(e.target.value);
     renderScan();
@@ -2136,7 +2136,7 @@ function bind() {
   $('theme-button').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('quantum-sculpting-theme', next); } catch (e) { /* 隐私模式下存不了，不影响使用 */ }
+    try { localStorage.setItem('quantum-sculpting-theme', next); } catch (e) { /* cannot be saved in private mode; use is unaffected */ }
     viewer.applyTheme();
     if (state.gridData) viewer.setVoxels('voxels', state.gridData, state.grid.n, 0.5, false);
     paintProcessed();
@@ -2153,31 +2153,31 @@ function bind() {
   $('jobs-refresh').addEventListener('click', refreshJobs);
   $('jobs-more').addEventListener('click', moreJobs);
   document.addEventListener('visibilitychange', resumeJobs);
-  setInterval(() => {                                  // 「几秒前」自己往前走，不用等下一次向 Atlas 要数据
+  setInterval(() => {                                  // the "ago" times move on by themselves, without waiting for the next request to Atlas
     if (!$('jobs').hidden && jobs.open && !document.hidden && jobs.rows.size) renderJobs();
   }, 5000);
 
   $('key-button').addEventListener('click', openKeyModal);
   $('key-input').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
-    e.preventDefault();                                // 回车是保存，不是关掉对话框
+    e.preventDefault();                                // Enter saves; it does not close the dialog
     $('key-save').click();
   });
   $('key-save').addEventListener('click', () => keyAction(async () => {
     const saved = await postJSON('/api/key', { key: $('key-input').value });
     $('key-input').value = '';
     return saved;
-  }, '已保存。'));
+  }, 'Saved.'));
   $('key-test').addEventListener('click', () => {
-    keyMessage = ['info', '正在连接…'];
+    keyMessage = ['info', 'Connecting…'];
     renderKey();
-    keyAction(() => postJSON('/api/key/test'), '连接成功，key 有效。');
+    keyAction(() => postJSON('/api/key/test'), 'Connected. The key is valid.');
   });
   $('key-clear').addEventListener('click', () => keyAction(
     async () => (await request('/api/key', { method: 'DELETE' })).json(), null));
 }
 
-// 把第三步的控件设成某一次处理用的参数
+// Set the step 3 controls to the parameters of one processing run
 function showProcessParams(mode, run, params, tiling) {
   setSeg('mode-seg', mode);
   if (tiling) setSeg('tiling-seg', tiling);
@@ -2202,7 +2202,7 @@ function showProcessParams(mode, run, params, tiling) {
   for (const id of ['sigma', 'strength', 'reach']) $(id).paint();
 }
 
-// 刷新页面后，把服务端还留着的模型和结果接回来
+// After a reload, reconnect the model and results the server still holds
 async function restore(saved) {
   state.model = saved.model;
   $('up-select').value = saved.model.up;
@@ -2243,18 +2243,18 @@ async function init() {
   try {
     const saved = await getJSON('/api/state');
     state.key = saved.key;
-    try { jobs.pref = localStorage.getItem('quantum-sculpting-jobs'); } catch (e) { /* 用默认的 */ }
-    // 有 key 就默认展开任务列表；手机宽度上它会把控件挤到很下面，默认收起
+    try { jobs.pref = localStorage.getItem('quantum-sculpting-jobs'); } catch (e) { /* use the default */ }
+    // with a key the job list is open by default; at phone width it would push the controls far down, so it starts collapsed
     setJobsOpen(jobs.pref ? jobs.pref === 'open' : saved.key.set && matchMedia('(min-width: 761px)').matches, false);
     if (saved.model && !loading && !state.model) {
-      loading = true;                                  // 接回来的过程中不让别的流程插进来
+      loading = true;                                  // nothing else may cut in while reconnecting
       try {
         await restore(saved);
       } finally {
         loading = false;
       }
     }
-    if (saved.job) {                                   // 有一次提交还在 Atlas 上跑：接回去看着它
+    if (saved.job) {                                   // a submission is still running on Atlas: reconnect and watch it
       showProcessParams(saved.job.kind === 'qrng' ? 'nations' : 'atlas', saved.job.run, saved.job.params,
         saved.job.tiling);
       watchAtlas(saved.job);

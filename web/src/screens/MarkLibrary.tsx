@@ -185,12 +185,12 @@ export function LayerList() {
     <div className="ly" onPointerLeave={() => p.setHl(null)}>
       <div className="ly-all">
         <span className="ly-all__n">{groups.reduce((n, g) => n + g.items.length, 0)} on the view</span>
-        <button className="pd-chip pd-chip--s" onClick={() => clearGroup(groups.flatMap((g) => g.items))} data-tip="Clear all" data-tip-desc="Take every piece, guide and note off the view. Motion settings stay.">Clear all</button>
+        <button className="pd-chip pd-chip--s" onClick={() => clearGroup(groups.flatMap((g) => g.items))} data-tip="Clear All" data-tip-desc="Takes every piece, guide and note off the view. Motion settings stay.">Clear All</button>
       </div>
       {groups.map((g) => (
         <div key={g.id} className="ly-group">
           <span className="ly-group__t">{g.title}<span className={'mk-count' + (g.items.length > 1 ? ' mk-count--many' : '')}>{g.items.length}</span>
-            <button className="ly-group__x" onClick={() => clearGroup(g.items)} data-tip={`Clear ${g.title.toLowerCase()}`} data-tip-desc="Take this whole group off the view.">Clear</button>
+            <button className="ly-group__x" onClick={() => clearGroup(g.items)} data-tip={`Clear ${g.title.toLowerCase()}`} data-tip-desc="Takes this group off the view.">Clear</button>
           </span>
           {g.items.map((it) => <LayerRow key={it.k} {...it} />)}
         </div>
@@ -238,7 +238,7 @@ function LayerRow({ k, name, m, text, guide }: { k: string; name: string; m?: Hu
           {m && <Slider label="Dash spacing" value={look.dash ?? 1} min={0} max={3} step={0.05} ticks={12} format={(v) => (v === 0 ? 'solid' : `${v.toFixed(2)}×`)} onChange={(v) => p.setLook(k, { dash: v })} />}
           {sized && <Slider label="Size" value={look.size ?? 1} min={0.6} max={2.4} step={0.05} ticks={10} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => p.setLook(k, { size: v })} />}
           <div className="pd-row">
-            {moved && m && <button className="pd-chip pd-chip--s" onClick={() => p.setPos(`present|${k}`, null)}>Back to its place</button>}
+            {moved && m && <button className="pd-chip pd-chip--s" onClick={() => p.setPos(`present|${k}`, null)}>Reset Position</button>}
             <button className="pd-chip pd-chip--s" onClick={() => { const el = pieceEl(k); if (el) savePng(el, m ? nameOf(m) : 'text').catch(() => {}) }}>Save PNG</button>
             <span className="pd-grow" />
             {changed && <button className="pd-chip pd-chip--s" onClick={() => p.setLook(k, { tier: undefined, weight: undefined, dash: undefined, size: undefined })}>Reset</button>}

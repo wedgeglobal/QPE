@@ -1,24 +1,24 @@
-"""「演化」的随机数也可以从 Atlas 的 Comet Quantum RNG（comet-qrng-v1）取。
+"""Evolve can also take its random numbers from Atlas's Comet Quantum RNG (comet-qrng-v1).
 
-引擎做的事（见 https://api.mothquantum.com/openapi.json 里它的说明）：把一排量子比特制备到 |+⟩，
-在模拟器（emu）或 IBM 的芯片（qpu）上测量，估计测到的数据里有多少熵，再提取成均匀的随机字节，
-连同一份说明这批字节来历的证书一起返回。
+What the engine does (see its description in https://api.mothquantum.com/openapi.json): prepare a row of qubits in |+⟩,
+measure them on the emulator (emu) or an IBM chip (qpu), estimate how much entropy the measured data holds, extract uniform random bytes from it,
+and return them with a certificate that states where this batch of bytes came from.
 
-  POST /engines/comet-qrng-v1/process  {"params": {...}}，要真芯片时再加顶层的 "mode": "qpu"
-  结果在 result.output：random.hex 是字节，entropy_report / provenance / bell_witness 是来历
+    POST /engines/comet-qrng-v1/process  {"params": {...}}, plus a top-level "mode": "qpu" for a real chip
+    The result is in result.output: random.hex is the bytes; entropy_report / provenance / bell_witness say where they came from
 
-两种设备差别很大，界面上要照实说：
-  emu  Atlas 的模拟器。出来的是伪随机数，引擎自己评为 "simulator-baseline"，只作对照。
-  qpu  真的 IBM 量子芯片，用的是 Moth 自己的 IBM 账户。引擎评为 "hardware-accounted"：
-       熵是按测到的数据核算的。附带的 Bell 检验只说明这块芯片的纠缠门和读出够好，引擎自己写明
-       它不是「与设备无关的认证」。
+The two devices differ a great deal, and the interface must say so plainly:
+    emu  The Atlas emulator. It gives pseudo-random numbers, which the engine itself grades "simulator-baseline"; for comparison only.
+    qpu  A real IBM quantum chip, on Moth's own IBM account. The engine grades it "hardware-accounted":
+              the entropy is accounted from the measured data. The attached Bell test only shows that this chip's entangling gates and readout are good enough; the engine itself states
+              that it is not a device-independent certification.
 
-在真实服务上见过的（2026-10-05）：模拟器一次；真芯片三次，分别落在 ibm_marrakesh、ibm_boston、ibm_fez，
-每次占用芯片 5 秒，从提交到取回约 2 分钟。API 的总说明里写 mode=qpu 需要账户有 run_quantum 权限，
-但没有这个权限的账户也跑通了（任务的 gated_features 是空的）；被拒绝时是 403，不花额度。
+Seen on the real service (2026-10-05): the emulator once; a real chip three times, landing on ibm_marrakesh, ibm_boston and ibm_fez,
+each using 5 seconds of chip time and about 2 minutes from submission to result. The API overview says mode=qpu needs the run_quantum permission on the account,
+but an account without it also ran (the job's gated_features was empty); a refusal is a 403 and costs no credits.
 
-一次运行只提交一个任务（5 个 credits）。取回的那一池字节按顺序用：建国怎么分、每回合问什么、
-测出什么，都从里面拿。用完了就接着用这一池字节展开出来的（SHAKE-256），并记下是从哪一回合开始的。
+One run submits a single job (5 credits). The pool of bytes it returns is used in order: how the nations are founded, what each turn asks,
+and what is measured all draw from it. When it runs out, the run continues on bytes expanded from the pool (SHAKE-256), and the turn where that began is recorded.
 """
 import hashlib
 
@@ -27,24 +27,24 @@ import numpy as np
 import atlas
 
 ENGINE = "comet-qrng-v1"
-CREDITS = 5                 # 每次运行花的额度（引擎页上标的 credits_per_run）
+CREDITS = 5                 # credits spent per run (credits_per_run on the engine page)
 DEVICES = ("emu", "qpu")
 
 
 def need(turns):
-    """演化 turns 回合大约要多少字节。每回合：每国 2 个字节决定问什么，6 个字节决定测出什么，
-    偶尔有国家分裂再用 8 个；按 16 国、留一倍余量估。"""
+    """Roughly how many bytes turns turns of evolution need. Per turn: 2 bytes per nation decide what is asked, 6 decide what is measured,
+    and now and then a nation splits and uses 8 more; estimated for 16 nations with a margin of double."""
     return 128 + 64 * int(turns)
 
 
 def request(device, want):
-    """交给 Atlas.submit 的 (params, mode)。
+    """The (params, mode) handed to Atlas.submit.
 
-    能提取多少字节，取决于 量子比特数 × 测量次数：引擎只拿得到每种结果出现了几次，拿不到先后顺序，
-    所以每次测量要扣掉大约 log2(测量次数) 个比特。模拟器整个线路最多 20 个量子比特，Bell 检验要占 8 个，
-    只剩 12 个时几乎提取不出东西，所以模拟器上不做 Bell 检验，20 个全用来出随机数。
-    实测：模拟器 20 个量子比特 × 10000 次给了 8,388 字节；真芯片 100 个量子比特给 8 千到 6 万多字节，
-    差在最偏的那个量子比特上（引擎按最差的一个估每比特的熵）。
+    How many bytes can be extracted depends on qubits × shots: the engine only gets how often each outcome occurred, not the order,
+    so each shot loses about log2(shots) bits. The emulator allows at most 20 qubits for the whole circuit and the Bell test takes 8;
+    with only 12 left almost nothing can be extracted, so there is no Bell test on the emulator and all 20 go to random numbers.
+    Measured: the emulator with 20 qubits × 10000 shots gave 8,388 bytes; a real chip with 100 qubits gave from 8 thousand to over 60 thousand bytes,
+    the difference coming from the most biased qubit (the engine estimates the entropy per bit from the worst one).
     """
     want = int(min(max(want, 32), 1_000_000))
     common = {"shots": 10000, "output_bytes": want, "include_raw_counts": False}
@@ -62,8 +62,8 @@ def _text(value):
 
 
 def summarise(nbytes, detail):
-    """给界面看的摘要。字段照真实服务返回的写：评级在 entropy_report 里；说明里写的 certificate
-    真实的响应里没有，留着只是以防它以后出现。"""
+    """Summary for the interface. Fields are written as the real service returns them: the grade is in entropy_report; the certificate the description mentions
+    is absent from real responses, and is kept only in case it appears later."""
     part = lambda name: detail[name] if isinstance(detail.get(name), dict) else {}     # noqa: E731
     report, cert, source, bell = part("entropy_report"), part("certificate"), part("provenance"), part("bell_witness")
     flag = lambda value: value if isinstance(value, bool) else None                    # noqa: E731
@@ -71,9 +71,9 @@ def summarise(nbytes, detail):
     h_bit = _number(report.get("h_bit"))
     return {
         "bytes": nbytes,
-        "accounted": accounted if accounted is not None else flag(cert.get("certified")),   # 熵有没有按测到的数据核算
+        "accounted": accounted if accounted is not None else flag(cert.get("certified")),   # whether the entropy was accounted from the measured data
         "grade": _text(report.get("grade")) or _text(cert.get("grade")),
-        "h_bit": h_bit if h_bit is not None else _number(cert.get("h_bit")),   # 每个测到的比特里估出来有多少熵
+        "h_bit": h_bit if h_bit is not None else _number(cert.get("h_bit")),   # estimated entropy in each measured bit
         "healthy": flag(report.get("health_passed")),
         "device": _text(source.get("mode")),
         "backend": _text(source.get("backend")),
@@ -85,8 +85,8 @@ def summarise(nbytes, detail):
 
 
 def parse(body):
-    """从 /jobs/{id}/result 的响应里取出 (随机字节, 给界面看的摘要, 留档用的全部说明)。
-    除了字节本身，别的缺了都不算错。"""
+    """From the /jobs/{id}/result response, take (random bytes, summary for the interface, full details for the record).
+    Apart from the bytes themselves, nothing missing counts as an error."""
     out = body.get("result") if isinstance(body, dict) else None
     if isinstance(out, dict) and isinstance(out.get("output"), dict):
         out = out["output"]
@@ -94,34 +94,34 @@ def parse(body):
     text = random.get("hex") if isinstance(random, dict) else None
     if not isinstance(text, str):
         fields = sorted(out) if isinstance(out, dict) else type(out).__name__
-        raise atlas.AtlasError(f"看不懂 {ENGINE} 的返回结构，字段有：{fields}")
+        raise atlas.AtlasError(f"Unexpected answer from {ENGINE}; fields: {fields}")
     try:
         data = bytes.fromhex(text)
     except ValueError as e:
-        raise atlas.AtlasError(f"{ENGINE} 返回的随机数不是十六进制。") from e
+        raise atlas.AtlasError(f"{ENGINE} returned the random numbers in a form this app cannot read (not hexadecimal).") from e
     if not data:
-        raise atlas.AtlasError(f"{ENGINE} 这次没有给出随机字节：测到的数据里能提取的熵是 0。")
-    detail = {k: v for k, v in out.items() if k not in ("random", "raw")}        # raw 是全部测量结果，太大
+        raise atlas.AtlasError(f"{ENGINE} returned no random bytes this time: the measured data held no extractable entropy.")
+    detail = {k: v for k, v in out.items() if k not in ("random", "raw")}        # raw is every measurement outcome, too large
     return data, summarise(len(data), detail), detail
 
 
 class Pool:
-    """一池随机字节，按顺序往外发；接口是 nations 用到的那几个 numpy 随机数方法。
+    """A pool of random bytes handed out in order; the interface is the few numpy random methods nations uses.
 
-    发完以后不停：接着发的是从这一池字节展开出来的（SHAKE-256），stretched 记着这样发了多少。
-    同一池字节、同样的调用顺序，得到同样的结果，所以一段历史可以原样重放。
+    It does not stop when the pool runs out: it continues with bytes expanded from the pool (SHAKE-256), and stretched records how many were handed out that way.
+    The same pool and the same order of calls give the same result, so a history can be replayed exactly.
     """
 
     def __init__(self, data):
         self.data = bytes(data)
         if not self.data:
-            raise ValueError("随机字节是空的")
-        self.used = 0                # 一共发出去多少字节
+            raise ValueError("The random bytes are empty.")
+        self.used = 0                # bytes handed out in total
         self._more = b""
 
     @property
     def stretched(self):
-        """发出去的字节里，有多少已经不是池子里原来的。"""
+        """How many of the bytes handed out are no longer the pool's original ones."""
         return max(self.used - len(self.data), 0)
 
     def take(self, n):
@@ -130,13 +130,13 @@ class Pool:
         if len(out) < n:
             a = max(start - len(self.data), 0)
             b = self.used - len(self.data)
-            if b > len(self._more):                         # SHAKE 的输出是前缀一致的，不够就多要一些
+            if b > len(self._more):                         # SHAKE output is prefix-consistent, so ask for more when short
                 self._more = hashlib.shake_256(b"quantum sculpting " + self.data).digest(max(2 * b, 4096))
             out += self._more[a:b]
         return out
 
     def _unit(self, n):
-        """n 个字节换成 [0, 1) 里的一个数。"""
+        """Turn n bytes into a number in [0, 1)."""
         return int.from_bytes(self.take(n), "big") / float(1 << (8 * n))
 
     def random(self):

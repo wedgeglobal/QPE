@@ -56,6 +56,8 @@ export type Family =
   | 'charts'     // the Quantum properties, animated: circuit, register, qubit bars, density bars, figures
   // Settings (hud/paramDefs.ts)
   | 'param'      // any parameter as a readout
+  // Sheet (hud/sheet.tsx)
+  | 'sheet'      // the run as a data readout, the shot pill, the shot frame
 
 export interface HudPin { n: number; cell: Vec3; p?: Vec3; lines: [string, string]; x: number | null; y: number | null }
 

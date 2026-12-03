@@ -1,54 +1,53 @@
-// Leaving the model for the start page: says what goes and what stays, and offers to export the mesh
-// first. A Carbon modal: header, body, and three buttons edge to edge (stay, export then go, go).
-import { useEffect, useState } from 'react'
+// Replacing the model: asked when another model is opened while the current one has a result that has
+// not been exported. One short question, one line on what is lost, and buttons that each say what
+// they do: Cancel and Export Mesh side by side, and Replace Model on its own row in red.
+import { useState } from 'react'
 import { useStore } from '../store'
-import { useShell } from '../shell'
 
 export function HomeDialog() {
   const st = useStore()
-  const setAsk = useShell((s) => s.setHomeAsk)
-  const setTab = useShell((s) => s.setTab)
   const [busy, setBusy] = useState(false)
-  const close = () => setAsk(false)
-  const go = () => { st.goHome(); setTab('lab'); useShell.getState().setHome(true); setAsk(false) }
-  const exportThenGo = async () => {
+  const close = () => useStore.setState({ swapAsk: null })
+  const go = () => { const load = st.swapAsk; close(); load?.() }
+  // exports and stays, so the mesh is safe before anything is cleared
+  const exportMesh = async () => {
     setBusy(true)
     try {
       await st.exportStl()
       const f = useStore.getState().exported?.file
       if (f) window.open(`/api/download/${encodeURIComponent(f)}`)
-      go()
     } finally { setBusy(false) }
   }
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setAsk(false) }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [setAsk])
-  const name = st.model ? (st.model.builtin ? 'the test cup' : st.model.file) : 'this model'
-  const atlas = st.job?.status === 'running'
+  const name = st.model ? (st.model.builtin ? 'The test cup' : st.model.file) : 'This model'
+  const unsaved = !!st.report && !st.exported   // a mesh exists to export
   return (
-    <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="kd" role="alertdialog" aria-modal="true" aria-labelledby="home-title" aria-describedby="home-body">
+    <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="kd kd--sm" role="alertdialog" aria-modal="true" aria-labelledby="home-title">
         <header className="kd__head">
-          <span className="kd__label">Quantum Sculptor</span>
-          <span id="home-title" className="kd__title">Back to the start?</span>
-          <button className="kd__close" onClick={close} aria-label="Stay" data-tip="Stay" data-tip-key="Esc">×</button>
+          <span id="home-title" className="kd__title">Replace the current model?</span>
+          <button className="kd__close" onClick={close} aria-label="Cancel" data-tip="Cancel" data-tip-key="Esc">×</button>
         </header>
-        <div className="kd__body" id="home-body">
-          <p className="kd__p">You leave {name} and what was made from it: the grid, the {st.q.mode === 'nations' ? 'Evolve history' : 'quantum result'} and the mesh.</p>
-          <ul className="kd__list">
-            <li>The model stays under Recent, so you can open it again; its steps would run again.</li>
-            <li>Settings, compositions and animations are kept. Atlas results come back from the cache.</li>
-            {atlas && <li>The Atlas run going now carries on there; its result is cached when it is done.</li>}
-            {st.report && <li>To keep the mesh, export it first.</li>}
-          </ul>
+        <div className="kd__body">
+          <p className="kd__p">{name} closes, and its grid, result and mesh are cleared. Settings are kept.</p>
+          {unsaved && <p className="kd__p kd__p--strong">The mesh has not been exported.</p>}
+          {st.exported && st.report && <p className="kd__p kd__p--ok">Mesh exported as {st.exported.file}.</p>}
         </div>
-        <footer className={'kd__foot' + (st.report ? ' kd__foot--3' : '')}>
-          <button className="kd__btn kd__btn--ghost" onClick={close} autoFocus>Stay</button>
-          {st.report && <button className="kd__btn" disabled={busy} onClick={() => { exportThenGo().catch(() => {}) }}>{busy ? 'Exporting…' : 'Export, then go'}</button>}
-          <button className="kd__btn kd__btn--danger" disabled={busy} onClick={go}>Go to the start</button>
-        </footer>
+        {unsaved ? (
+          <>
+            <footer className="kd__foot">
+              <button autoFocus className="kd__btn" onClick={close}>Cancel</button>
+              <button className="kd__btn kd__btn--primary" disabled={busy} onClick={() => { exportMesh().catch(() => {}) }}>{busy ? 'Exporting…' : 'Export Mesh'}</button>
+            </footer>
+            <footer className="kd__foot kd__foot--1">
+              <button className="kd__btn kd__btn--danger" disabled={busy} onClick={go}>Replace Model</button>
+            </footer>
+          </>
+        ) : (
+          <footer className="kd__foot">
+            <button autoFocus className="kd__btn" onClick={close}>Cancel</button>
+            <button className="kd__btn kd__btn--danger" onClick={go}>Replace Model</button>
+          </footer>
+        )}
       </div>
     </div>
   )

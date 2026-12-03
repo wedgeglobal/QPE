@@ -1,16 +1,18 @@
-// Quantum Sculptor: an app for sculpting with quantum processes. Two tabs: Lab is the one workspace
-// (parameters, the view with the HUD composed over it, properties from the model to the output, the
-// drawer); Research holds the research. Columns fold and swap sides; the drawer docks under the view or
-// along the whole window.
+// Quantum Designer: an app for sculpting with quantum processes, on IBM's Carbon Design System.
+// Three places in the header. Sculpt makes the geometry in four steps down the left (model, voxels,
+// transform, mesh) with the view in the middle and what the open step produced on the right. Present
+// composes the view over the result, animates it and captures it. Research holds the research.
 import { useEffect } from 'react'
 import { useStore, type Stage as FocusStage } from './store'
 import { onNet, onRestart } from './api'
 import { useShell, type DrawerTab } from './shell'
+import '@fontsource/ibm-plex-sans/300.css'
+import '@fontsource/ibm-plex-sans/400.css'
+import '@fontsource/ibm-plex-sans/600.css'
+import '@fontsource/ibm-plex-mono/400.css'
+import './carbon/carbon.scss'
 import './styles/layout.css'
-import { TopBar } from './screens/TopBar'
-import { InputPane } from './screens/InputPane'
 import { Stage } from './screens/Stage'
-import { OutputPane } from './screens/OutputPane'
 import { KeyDialog } from './screens/KeyDialog'
 import { Welcome } from './screens/Welcome'
 import { IN_BROWSER } from './engine'
@@ -18,25 +20,31 @@ import { Toasts } from './screens/Toasts'
 import { TooltipLayer } from './qs/Tooltip'
 import { usePresent } from './present'
 import { BarePeek } from './screens/PresentBar'
-import { Column, Drawer } from './screens/Shell'
-import { ResearchPage } from './screens/Research'
-import { Home } from './screens/Home'
+import { Drawer } from './screens/Shell'
+import { ResearchPage } from './carbon/ResearchDocs'
 import { HomeDialog } from './screens/HomeDialog'
 import './styles/system.css'
 import './styles/bento.css'
 import './styles/type.css'
 import './ui/ui.css'
 import './styles/app.css'
+import './carbon/shell.css'
+import { AppHeader } from './carbon/AppHeader'
+import { Workflow } from './carbon/Workflow'
+import { ComposeSide, Results } from './carbon/Results'
+import { Start } from './carbon/Start'
 
 /** The drawer tab brought forward for each stage of the focus. */
 function drawerFor(stage: FocusStage, mode: string): DrawerTab {
-  return stage === 'evolve' ? 'evlog' : (stage === 'quantum' || stage === 'scan') && mode === 'atlas' ? 'atlas' : 'runtime'
+  return stage === 'evolve' && mode === 'nations' ? 'evlog' : (stage === 'quantum' || stage === 'scan') && mode === 'atlas' ? 'atlas' : 'runtime'
 }
 
 export default function App() {
   const init = useStore((s) => s.init)
   const keyOpen = useStore((s) => s.keyOpen)
+  const swapAsk = useStore((s) => !!s.swapAsk)
   const hasModel = useStore((s) => !!s.model)
+  const theme = useStore((s) => s.theme)
   const bare = usePresent((p) => p.bare)
   const sh = useShell()
   const tab = sh.tab
@@ -47,6 +55,13 @@ export default function App() {
     const d = drawerFor(s.focus.stage, s.q.mode)
     if (d !== useShell.getState().drawer) useShell.setState({ drawer: d })   // switch, but leave a folded drawer folded
   }), [])
+
+  // Carbon's theme for the whole page: Gray 10 in the light, Gray 100 in the dark
+  useEffect(() => {
+    const root = document.documentElement.classList
+    root.toggle('cds--g100', theme === 'dark')
+    root.toggle('cds--g10', theme !== 'dark')
+  }, [theme])
 
   useEffect(() => {
     const st = useStore.getState()
@@ -64,39 +79,31 @@ export default function App() {
     return () => { mq.removeEventListener('change', follow); offNet(); offBoot() }
   }, [init])
 
-  const lab = tab === 'lab'
-  // the start page (from the title) takes the whole window under the top bar until a model opens
-  const home = lab && sh.home && !hasModel
-  useEffect(() => { if (hasModel && useShell.getState().home) useShell.getState().setHome(false) }, [hasModel])
-  const sides = lab && !bare && !home
-  // Parameters | view | Properties, or swapped
-  const cols = [{ t: 'Parameters', icon: 'sliceTool', body: <InputPane /> }, { t: 'Properties', icon: 'model', body: <OutputPane /> }]
-  const [a, b] = sh.swap ? [cols[1], cols[0]] : cols
-  const full = sh.dock === 'full' && !home
+  // Home (the entry page) is opened from the app's name and closes when a model opens or a tab is chosen
+  const home = useShell((s) => s.home)
+  const modelId = useStore((s) => s.model)
+  useEffect(() => { useShell.getState().setHome(false) }, [modelId])
+  const sculpt = tab === 'lab', present = tab === 'present'
   return (
-    <div className={`app ux ux--${tab}` + (bare ? ' app--bare' : '')}>
-      {!bare && <TopBar />}
-      <div className="ux-body">
-        {sides && (
-          <Column side="left" title={a.t} icon={a.icon} open={sh.leftOpen} width={sh.left} onWidth={(v) => sh.setSize({ left: v })}
-            onFold={(v) => sh.setLayout({ leftOpen: v })} onSwap={() => sh.setLayout({ swap: !sh.swap })}>{a.body}</Column>
-        )}
-        <div className="ux-center">
-          <div className="ux-view"><Stage /></div>
-          {!full && !bare && !home && <Drawer />}
+    <div className={`cq ux ux--${tab}` + (bare ? ' cq--bare app--bare' : '')}>
+      {!bare && <AppHeader />}
+      <div className="cq-main">
+        {sculpt && !bare && <Workflow />}
+        {present && !bare && <ComposeSide />}
+        <div className="cq-center">
+          <div className="cq-view">
+            <Stage />
+            {sculpt && (!hasModel || home) && !bare && <Start />}
+          </div>
+          {!bare && <Drawer />}
         </div>
-        {sides && (
-          <Column side="right" title={b.t} icon={b.icon} open={sh.rightOpen} width={sh.right} onWidth={(v) => sh.setSize({ right: v })}
-            onFold={(v) => sh.setLayout({ rightOpen: v })} onSwap={() => sh.setLayout({ swap: !sh.swap })}>{b.body}</Column>
-        )}
-        {tab === 'research' && <ResearchPage />}
-        {home && <Home />}
+        {!bare && ((sculpt && hasModel && !home) || present) && <Results present={present} />}
+        {tab === 'research' && <div className="cq-research"><ResearchPage /></div>}
       </div>
-      {full && !bare && <div className="ux-foot"><Drawer /></div>}
       <BarePeek />
-      {IN_BROWSER && lab && !keyOpen && <Welcome />}
+      {IN_BROWSER && sculpt && !keyOpen && <Welcome />}
       {keyOpen && <KeyDialog />}
-      {sh.homeAsk && <HomeDialog />}
+      {swapAsk && <HomeDialog />}
       <Toasts />
       <TooltipLayer />
     </div>

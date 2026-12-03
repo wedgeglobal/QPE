@@ -11,6 +11,7 @@ import * as selection from './selection'
 import * as callout from './callout'
 import * as frame from './frame'
 import * as meta from './meta'
+import * as sheet from './sheet'
 import { Title } from './title'
 import * as scan from './scan'
 import * as navdots from './navdots'
@@ -533,9 +534,16 @@ export const PLANE_MODULES: HudModule[] = [
   { family: 'plane', id: 'v3', label: 'slicer Y', desc: 'A plane across the grid along Y, with its section.', slot: 'object', render: () => null },
 ]
 
+export const SHEET_MODULES: HudModule[] = [
+  { family: 'sheet', id: 'v1', label: 'data sheet', desc: 'The whole run as a column of figures: session, progress, form, the transform and the mesh.', slot: 'left', render: (ctx) => <sheet.DataSheet ctx={ctx} /> },
+  { family: 'sheet', id: 'v2', label: 'shot', desc: 'Where the run stands in one framed line: the turn, the generation or the step.', slot: 'top', render: (ctx) => <sheet.ShotPill ctx={ctx} /> },
+  { family: 'sheet', id: 'v3', label: 'shot frame', desc: 'A square frame round the object, for a single shot.', slot: 'object', render: (ctx) => <sheet.ShotFrame ctx={ctx} /> },
+]
+
 export const FAMILIES: FamilyDef[] = [
   { id: 'plane', title: 'Slicers', desc: 'Planes through the grid along X, Y and Z, with their sections', modules: PLANE_MODULES },
   { id: 'frame', title: 'Frame', desc: 'Registration marks and brackets around the view', modules: FRAME_MODULES },
+  { id: 'sheet', title: 'Sheet', desc: 'The run as a data readout, the shot pill and the shot frame', modules: SHEET_MODULES },
   { id: 'meta', title: 'Readouts', desc: 'History, scene and quantum blocks in the corners', modules: META_MODULES },
   { id: 'steps', title: 'Steps', desc: 'Where you are in the pipeline, as nodes', modules: STEPS_MODULES },
   { id: 'orbit', title: 'Orbit rings', desc: 'Where the view camera is, and where it can go', modules: ORBIT_MODULES },
@@ -568,6 +576,6 @@ export const CATEGORIES: { id: string; title: string; icon: string; fams: Family
   { id: 'nav', title: 'Navigation', icon: 'navigate', fams: ['steps', 'timeline', 'bars', 'indexes', 'captures'] },
   { id: 'evolve', title: 'Evolve', icon: 'entangle', fams: ['evolve'] },
   { id: 'glyphs', title: 'Quantum glyphs', icon: 'quantum', fams: ['backend', 'register', 'rotation', 'shots', 'processing', 'blur', 'pulse', 'usage'] },
-  { id: 'data', title: 'Data and runtime', icon: 'grid', fams: ['meta', 'cards', 'figures', 'density', 'runtime', 'tiles', 'field', 'values', 'levels', 'slicecard', 'stages'] },
+  { id: 'data', title: 'Data and runtime', icon: 'grid', fams: ['sheet', 'meta', 'cards', 'figures', 'density', 'runtime', 'tiles', 'field', 'values', 'levels', 'slicecard', 'stages'] },
   { id: 'controls', title: 'Controls', icon: 'orbit', fams: ['dials', 'numbers', 'viewcam'] },
 ]
