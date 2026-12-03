@@ -47,7 +47,7 @@ export function Popover({ icon, title, desc, on, onIcon, children, width = 280, 
           </button>
         )}
         <button className="qs-pop__chev" aria-label={icon ? `${title} options` : title} aria-expanded={open} data-tip={icon ? `${title} options` : title} data-tip-desc={icon ? undefined : desc} onClick={() => setOpen(!open)}>
-          <Icon name="chevDown" size={12} />
+          <Icon name="chevDown" />
         </button>
       </div>
       {open && (

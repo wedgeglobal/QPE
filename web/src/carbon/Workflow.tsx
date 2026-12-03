@@ -161,7 +161,7 @@ function ModelStep() {
       }} />
       <div className="cq-field cq-field--row">
         <Button size="md" kind="tertiary" renderIcon={Upload} onClick={() => file.current?.click()}>Open File…</Button>
-        <span className="cq-note" data-tip="File types" data-tip-desc={`${MODEL_EXT.join(' ')}. A .zip is an asset pack from Fab or Quixel: the mesh with its texture maps.`}>Mesh or asset pack</span>
+        <span className="cq-note" data-tip="File types" data-tip-desc={`${MODEL_EXT.join(' ')}. A .zip is an asset pack from Fab or Quixel: the mesh with its texture maps.`}>STL, OBJ, FBX, GLB and more</span>
       </div>
       {st.recent.length > 0 && (
         <Select id="cq-recent" size="sm" labelText="Recent files" value={model && !model.builtin ? model.file : ''} onChange={(e) => { if (e.target.value) st.openRecent(e.target.value) }}>
@@ -174,7 +174,7 @@ function ModelStep() {
           <div className="cq-mat__head">
             <span className="cq-mat__title">Material <Tag size="sm" type="purple">Beta</Tag></span>
           </div>
-          <p className="cq-note">Open an asset pack (.zip with a mesh and its texture maps) and its colour follows the form through the transform.</p>
+          <p className="cq-note">Open a .zip with a model and its textures, and the colour follows the form through every step.</p>
         </div>
       )}
       {model?.material && (

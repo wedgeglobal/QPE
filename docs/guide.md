@@ -46,13 +46,13 @@ On Windows, double-click `build-web.bat` instead: it builds the interface into
 is installed system-wide, and `node_modules` stays out of the synced project folder. After that
 `run.bat` rebuilds the interface by itself whenever `web/` has changed.
 
-The window has three tabs. **Design** is the workflow: five steps on the left, the viewport in the
+The window has three tabs. **Create** is the workflow: five steps on the left, the viewport in the
 middle, Properties and results on the right. **Render** is for composing and capturing images.
 **Research** holds the essay and a chapter for each engine.
 
 The viewport shows one stage at a time (Model, Voxels, Result, Mesh) in one of four shading modes:
 Wireframe, Solid, Material and Rendered. Viewport Overlays holds the layers and guides. Both are
-the same in Design and Render.
+the same in Create and Render.
 
 ## How to use it
 

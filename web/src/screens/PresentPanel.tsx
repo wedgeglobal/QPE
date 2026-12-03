@@ -346,7 +346,7 @@ function Animate() {
           <>
             <Slider label="Turns per second" value={r.tps} min={0.5} max={20} step={0.5} format={(v) => `${v} / s${turns ? ` · ${(turns / v).toFixed(0)} s` : ''}`} onChange={(v) => p.setStageReel({ tps: v })} />
             <Slider label="Hold last turn" value={r.hold.quantum} min={0} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => p.setStageReel({ hold: { ...r.hold, quantum: v } })} />
-            {turns == null && <Note>Run Evolve in Design to get a history to play.</Note>}
+            {turns == null && <Note>Run Evolve in Create to get a history to play.</Note>}
           </>
         ) : (
           <Slider label="Holds" value={r.hold.quantum} min={0.5} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => p.setStageReel({ hold: { ...r.hold, quantum: v } })} />
