@@ -1,14 +1,15 @@
 // Built-in shapes to start from, made here and opened like any other mesh: about 80 mm across, +Z up,
-// closed so they voxelise cleanly. Three primitives, and four Calabi-Yau cross-sections.
+// closed so they voxelise cleanly. Four primitives, and four Calabi-Yau cross-sections.
 import * as THREE from 'three'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
-export type ShapeId = 'sphere' | 'cube' | 'pyramid' | 'cy3' | 'cy4' | 'cy5' | 'cy6'
+export type ShapeId = 'sphere' | 'cube' | 'pyramid' | 'torus' | 'cy3' | 'cy4' | 'cy5' | 'cy6'
 export const SHAPES: { id: ShapeId; t: string; d: string }[] = [
   { id: 'sphere', t: 'Sphere', d: 'About 80 mm across.' },
   { id: 'cube', t: 'Cube', d: 'About 80 mm across.' },
   { id: 'pyramid', t: 'Pyramid', d: 'About 80 mm across.' },
+  { id: 'torus', t: 'Torus', d: 'About 80 mm across.' },
   { id: 'cy3', t: 'CY 3', d: 'Calabi-Yau cross-section, degree 3: z₁³ + z₂³ = 1.' },
   { id: 'cy4', t: 'CY 4', d: 'Calabi-Yau cross-section, degree 4: z₁⁴ + z₂⁴ = 1.' },
   { id: 'cy5', t: 'CY 5', d: 'Calabi-Yau cross-section, degree 5: z₁⁵ + z₂⁵ = 1.' },
@@ -86,6 +87,8 @@ function geometry(id: ShapeId): THREE.BufferGeometry {
     case 'cube': return new THREE.BoxGeometry(70, 70, 70)
     // three.js builds round solids along +Y: turn the pyramid to stand on +Z
     case 'pyramid': return new THREE.ConeGeometry(48, 72, 4, 1).rotateY(Math.PI / 4).rotateX(Math.PI / 2)
+    // the ring lies flat, its axis along +Z
+    case 'torus': return new THREE.TorusGeometry(27, 13, 48, 128)
     default: return calabiYau(cyDegree(id))
   }
 }

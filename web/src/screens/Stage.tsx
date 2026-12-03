@@ -703,8 +703,8 @@ export function Stage() {
   )
 }
 
-/** Viewport shading, the same in Design and Render: four modes side by side and their options under the
- *  chevron. Rendered's colouring (the data colours or the entanglement shader) is set in Render only. */
+/** Viewport shading, the same in Create and Visual: four modes side by side and their options under the
+ *  chevron. Rendered's colouring (the data colours or the entanglement shader) is set in Visual only. */
 function ViewportShading({ tables, render }: { tables: ShaderTables[]; render: boolean }) {
   const st = useStore()
   const { shading, shade } = st
@@ -920,7 +920,7 @@ function Legend({ level, mode }: { level: number; mode: Shading }) {
 /** The four steps the view can show. It follows what you do (the step whose parameters you touch, a
  *  model being opened, Evolve's turns); a click on a step shows that step until you work on another.
  *  What is running, and what the workspace waits for, is on the drawer's status line. */
-/** The Render view's templates: one click puts a whole layout on the view. */
+/** The Visual view's templates: one click puts a whole layout on the view. */
 function TemplateStrip() {
   const current = usePresent((s) => s.current)
   const load = usePresent((s) => s.loadTemplate)

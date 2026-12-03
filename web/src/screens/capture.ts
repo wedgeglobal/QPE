@@ -1,5 +1,5 @@
 // Capture for Present mode. Screenshot and Record use the browser's tab capture, so they record
-// exactly what is on screen, HUD and all (the browser asks for permission each time). Render saves
+// exactly what is on screen, HUD and all (the browser asks for permission each time). Visual saves
 // the geometry alone at a higher resolution with a transparent background.
 import { gradeFilter, usePresent } from '../present'
 import { useStore } from '../store'

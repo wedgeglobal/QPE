@@ -149,7 +149,7 @@ function PresentResults() {
   )
 }
 
-/** Render's left column, where Sculpt has its steps: what goes on the view. */
+/** Visual's left column, where Sculpt has its steps: what goes on the view. */
 export function ComposeSide() {
   return (
     <aside className="cq-flow cq-flow--compose" aria-label="Compose">

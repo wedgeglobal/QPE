@@ -11,7 +11,7 @@ It is laid out as an app with three tabs:
   Export), the viewport in the middle, and Properties with the step's results on the right. The
   drawer under the viewport holds the runtime log, the Evolve log and the Atlas jobs, with the
   status on its row.
-- **Render** is for composing and capturing: presets, annotations, frames, images, video and
+- **Visual** is for composing and capturing: presets, annotations, frames, images, video and
   motion.
 - **Research** holds the research behind the project (`src/carbon/ResearchDocs.tsx`): the essay
   *Quantum Authorship* (`src/screens/Research.tsx`) and a chapter for each engine.
@@ -23,7 +23,7 @@ With *Process Automatically* on, steps run again when a setting changes; Atlas a
 button.
 
 The Carbon shell is in `src/carbon/` (`shell.css` for the parts Carbon has no component for).
-Some sections below describe the earlier Lab layout, which the Render tab still uses.
+Some sections below describe the earlier Lab layout, which the Visual tab still uses.
 
 Evolve's random numbers come from this machine (seeded by the run name) or from Atlas: under
 *Random numbers*, *Atlas* makes the step's action **Run on Atlas**, which asks the comet-qrng-v1

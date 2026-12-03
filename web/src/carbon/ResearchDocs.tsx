@@ -346,7 +346,7 @@ const PAGES: Page[] = [
     body: () => (
       <>
         <H id="render-idea">The idea</H>
-        <P>The Render tab composes images of a form with ordinary lighting. Quantum Render would make lighting and rendering an engine of their own, so that the picture of a form also carries a measurement.</P>
+        <P>The Visual tab composes images of a form with ordinary lighting. Quantum Render would make lighting and rendering an engine of their own, so that the picture of a form also carries a measurement.</P>
         <H id="render-status">Status</H>
         <P>Not started. This page holds the place among the engines.</P>
       </>

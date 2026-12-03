@@ -392,8 +392,8 @@ export function Start() {
         </ol>
       </section>
       <aside className="cq-start__tiles">
-        <Tile title="Open a File" note="STL, OBJ, FBX, glTF, GLB, PLY or OFF, or a .zip with the model and its textures. Drop it anywhere." glyph="open" onClick={() => file.current?.click()} />
-        <Tile title="Start with a Template" note="Pick a ready-made form and start exploring right away." glyph="shape"><StartShapes /></Tile>
+        <Tile title="Open a File" note="STL, OBJ, FBX, glTF, GLB, PLY or OFF, or a .zip with the model and its textures. Drop it anywhere." glyph="open" onClick={() => file.current?.click()} />
+        <Tile title="Start with a Template" note="Pick a ready-made form and start exploring right away." glyph="shape"><StartShapes /></Tile>
       </aside>
     </div>
   )
