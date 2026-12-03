@@ -105,7 +105,7 @@ export function Workflow() {
   return (
     <aside className="cq-flow" aria-label="Workflow">
       <div className="cq-flow__steps">
-        <Step no={1} title="Model" tip="Choose the form to start from: a built-in shape or your own mesh file." open={open === 'model'} onOpen={() => go('model')} state={model ? 'done' : 'todo'} busy={st.busy.model ? 'Opening' : null}
+        <Step no={1} title="Model" tip="Choose the form to start from: a template or your own mesh file." open={open === 'model'} onOpen={() => go('model')} state={model ? 'done' : 'todo'} busy={st.busy.model ? 'Opening' : null}
           summary={model ? `${model.builtin ? 'Test cup' : model.file}` : undefined}
           action={model ? { label: 'Next: Voxelise', go: () => go('voxels') } : null}>
           <ModelStep />
@@ -149,9 +149,9 @@ function ModelStep() {
   const { model } = st
   return (
     <>
-      <Note>Pick a shape or open a mesh file.</Note>
+      <Note>Start with a template or open a mesh file.</Note>
       <div className="cq-field">
-        <FieldLabel label="Shapes" />
+        <FieldLabel label="Templates" />
         <ShapePicker />
       </div>
       <input ref={file} type="file" hidden accept={MODEL_EXT.join(',')} onChange={(e) => {

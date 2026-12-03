@@ -301,7 +301,7 @@ function StartShapes() {
   const upload = useStore((s) => s.upload)
   const busy = useStore((s) => s.busy.model)
   return (
-    <div className="cq-spins" role="group" aria-label="Start from a shape">
+    <div className="cq-spins" role="group" aria-label="Start with a template">
       {SHAPES.map((s) => (
         <button key={s.id} type="button" className="cq-spins__b" disabled={busy} onClick={() => upload(shapeFile(s.id), '+z', true)} data-tip={s.t} data-tip-desc={s.d}>
           <ShapeIcon id={s.id} size={40} />
@@ -318,7 +318,7 @@ const inDisk = (x: number, y: number) => (x - 24) ** 2 + (y - 24) ** 2 < 17 * 17
 const GRID = Array.from({ length: 49 }, (_, i) => [6 + (i % 7) * 6, 6 + Math.floor(i / 7) * 6] as Pt)
 
 const STEPS: { t: string; d: string; art: ReactNode }[] = [
-  { t: 'Model', d: 'Shape or file.',
+  { t: 'Model', d: 'Template or file.',
     art: <><circle {...P} cx="24" cy="24" r="17" /><ellipse {...P} className="cq-art__spin" cx="24" cy="24" rx="17" ry="6" /><ellipse {...P} className="cq-art__spin cq-art__spin--b" cx="24" cy="24" rx="6" ry="17" strokeDasharray="2 3" /></> },
   { t: 'Voxelise', d: 'Grid of cells.',
     art: <>{GRID.map(([x, y], i) => <circle key={i} className={inDisk(x, y) ? 'cq-art__cell' : 'cq-art__void'} cx={x} cy={y} r={inDisk(x, y) ? 1.8 : 0.7} fill="currentColor" style={{ transitionDelay: `${(x + y) * 6}ms` }} />)}</> },
@@ -359,7 +359,7 @@ export function Start() {
       </section>
       <aside className="cq-start__tiles">
         <Tile title="Open a File" note="A mesh, or an asset pack as a .zip. Drop it anywhere." glyph="open" onClick={() => file.current?.click()} />
-        <Tile title="Choose a Shape" note="Three solids and four Calabi-Yau sections." glyph="shape"><StartShapes /></Tile>
+        <Tile title="Start with a Template" note="Three solids and four Calabi-Yau sections." glyph="shape"><StartShapes /></Tile>
       </aside>
     </div>
   )

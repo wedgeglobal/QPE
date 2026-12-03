@@ -26,7 +26,7 @@ export function Welcome() {
         </header>
         <div className="kd__body">
           <p className="kd__p">
-            Start from a shape or import your own model. Voxelising, Gauss, Emulate, Evolve and the mesh all run
+            Start with a template or import your own model. Voxelising, Gauss, Emulate, Evolve and the mesh all run
             here, on your computer, with nothing to install.
           </p>
           <p className="kd__p">

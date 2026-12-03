@@ -1,4 +1,4 @@
-# QPE: Quantum Procedural Engine
+# Quantum Procedural Engine
 
 **Design with uncertainty.** QPE is an open tool for procedural 3D design in which every step is
 decided by a quantum measurement. Start from a primitive (a column, a wall, a vase), choose an
@@ -23,7 +23,7 @@ history is kept with it.
 
 | Step | What happens |
 | --- | --- |
-| **1 Model** | Pick a built-in shape or open your own file: `.fbx` `.glb` `.gltf` `.obj` `.stl` `.ply` `.off`, or a `.zip` asset pack with its texture maps. Sizes are read in millimetres. |
+| **1 Model** | Start with a template or open your own file: `.fbx` `.glb` `.gltf` `.obj` `.stl` `.ply` `.off`, or a `.zip` asset pack with its texture maps. Sizes are read in millimetres. |
 | **2 Voxelise** | The model becomes a grid of 16³ to 256³ cells. |
 | **3 Transform** | An engine reshapes the grid: Blur, Evolve or Subdivide (see below). |
 | **4 Mesh** | A watertight, printable surface is cut from the result, with a print check. |

@@ -9,7 +9,7 @@ import { MODEL_EXT } from './modelExt'
 import { ShapePicker } from './Shapes'
 
 const STEPS: { icon: string; t: string; d: string }[] = [
-  { icon: 'model', t: 'Model', d: 'Start from a built-in shape or your own mesh, and set which way is up.' },
+  { icon: 'model', t: 'Model', d: 'Start with a template or your own mesh, and set which way is up.' },
   { icon: 'grid', t: 'Voxelise', d: 'The model becomes a grid of cells, 16³ to 256³; each cell holds how much of it the model fills.' },
   { icon: 'quantum', t: 'Quantum', d: 'Each axis of the grid is written onto qubits and turned by rotations that mix neighbouring cells: the Quantum Blur Core, emulated here or run on Atlas. Or Evolve: the model splits into nations, one qubit each, that grow, fortify and attack turn by turn.' },
   { icon: 'print', t: 'Mesh', d: 'A printable surface is cut from the result at the level you choose, checked and exported as STL.' },
@@ -34,7 +34,7 @@ export function Home() {
           <p className="home__lead">Sculpting with quantum processes. A model is voxelised, its grid passes through a quantum circuit, and a printable form is cut from what comes out.</p>
 
           <div className="home__start">
-            <span className="home__k">Start from a shape</span>
+            <span className="home__k">Start with a template</span>
             <ShapePicker big />
             <span className="home__k">Or your own model</span>
             <button className={'landing__import' + (over ? ' landing__import--over' : '')} onClick={() => file.current?.click()}>
@@ -71,7 +71,7 @@ export function Home() {
               </li>
             ))}
           </ol>
-          <p className="home__note">The built-in shapes run every step by themselves. Your own models wait for each step's Run, since they can be large.</p>
+          <p className="home__note">The templates run every step by themselves. Your own models wait for each step's Run, since they can be large.</p>
         </section>
       </div>
     </div>

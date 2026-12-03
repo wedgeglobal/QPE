@@ -25,7 +25,7 @@ export function ShapePicker({ big }: { big?: boolean }) {
   // the built-in shapes are small: their steps run by themselves
   const open = (id: ShapeId) => upload(shapeFile(id), '+z', true)
   return (
-    <div className={'shapes' + (big ? ' shapes--big' : '')} role="group" aria-label="Start from a shape">
+    <div className={'shapes' + (big ? ' shapes--big' : '')} role="group" aria-label="Start with a template">
       {SHAPES.map((s) => (
         <button key={s.id} className="shapes__b" disabled={busy} onClick={() => open(s.id)} data-tip={s.t} data-tip-desc={s.d}>
           <ShapeIcon id={s.id} size={big ? 32 : 24} />
