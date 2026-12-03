@@ -108,7 +108,7 @@ const PAGES: Page[] = [
   },
   {
     id: 'essay', slug: 'quantum-authorship', group: 'Essay', t: 'Quantum Authorship', date: 'October 2026',
-    lead: 'Co-creating with uncertainty: designers co-author 3D form with quantum measurement, instead of handcrafting or fully controlling it.',
+    lead: 'Co-creating with uncertainty: the designer sets the primitive, the rules and the stopping point, then curates.',
     anchors: [...SECTIONS, ...BACK].map((s) => ({ id: s.id, t: s.t })),
     body: () => <div className="rs cq-doc__essay"><Essay /></div>,
   },
